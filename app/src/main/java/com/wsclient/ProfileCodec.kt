@@ -84,19 +84,12 @@ object ProfileCodec {
         val settings = outbound.optJSONObject("settings")
             ?: error("В JSON отсутствует settings")
 
-        val server = when (protocol) {
-            "vless", "vmess" ->
-                settings.optJSONArray("vnext")?.optJSONObject(0)
+        val endpoint = XraySchema.firstEndpoint(protocol, settings)
+            ?: error("В JSON не найден сервер")
 
-            else ->
-                settings.optJSONArray("servers")?.optJSONObject(0)
-        } ?: error("В JSON не найден сервер")
-
-        val address = server.optString("address")
-            .ifBlank { error("В JSON отсутствует address") }
-
-        val port = requirePort(server.optInt("port", -1))
-        val config = JSONObject(outbound.toString())
+        val address = endpoint.address
+        val port = endpoint.port
+        val config = XraySchema.normalizeOutbound(outbound)
 
         val name = outbound.optString("remarks").ifBlank {
             outbound.optString("tag").ifBlank {
@@ -136,32 +129,21 @@ object ProfileCodec {
 
             put(
                 "settings",
-                JSONObject().put(
-                    "vnext",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("address", address)
-                            put("port", port)
-
-                            put(
-                                "users",
-                                JSONArray().put(
-                                    JSONObject().apply {
-                                        put("id", uuid)
-                                        put(
-                                            "encryption",
-                                            q["encryption"] ?: "none"
-                                        )
-
-                                        q["flow"]
-                                            ?.takeIf { it.isNotBlank() }
-                                            ?.let { put("flow", it) }
-                                    }
-                                )
-                            )
-                        }
+                JSONObject().apply {
+                    put("address", address)
+                    put("port", port)
+                    put("id", uuid)
+                    put(
+                        "encryption",
+                        q["encryption"]
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "none"
                     )
-                )
+
+                    q["flow"]
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { put("flow", it) }
+                }
             )
 
             put(
@@ -199,16 +181,11 @@ object ProfileCodec {
 
             put(
                 "settings",
-                JSONObject().put(
-                    "servers",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("address", address)
-                            put("port", port)
-                            put("password", password)
-                        }
-                    )
-                )
+                JSONObject().apply {
+                    put("address", address)
+                    put("port", port)
+                    put("password", password)
+                }
             )
 
             put(
@@ -258,29 +235,16 @@ object ProfileCodec {
 
             put(
                 "settings",
-                JSONObject().put(
-                    "vnext",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("address", address)
-                            put("port", port)
-
-                            put(
-                                "users",
-                                JSONArray().put(
-                                    JSONObject().apply {
-                                        put("id", uuid)
-                                        put("alterId", data.optInt("aid", 0))
-                                        put(
-                                            "security",
-                                            data.optString("scy", "auto")
-                                        )
-                                    }
-                                )
-                            )
-                        }
+                JSONObject().apply {
+                    put("address", address)
+                    put("port", port)
+                    put("id", uuid)
+                    put(
+                        "security",
+                        data.optString("scy", "auto")
+                            .ifBlank { "auto" }
                     )
-                )
+                }
             )
 
             put(
@@ -305,8 +269,6 @@ object ProfileCodec {
                                 data.optString("fp")
                                     .takeIf { it.isNotBlank() }
                                     ?.let { put("fingerprint", it) }
-
-                                put("allowInsecure", false)
                             }
                         )
                     }
@@ -457,17 +419,12 @@ object ProfileCodec {
 
             put(
                 "settings",
-                JSONObject().put(
-                    "servers",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("address", address)
-                            put("port", port)
-                            put("method", split[0])
-                            put("password", split[1])
-                        }
-                    )
-                )
+                JSONObject().apply {
+                    put("address", address)
+                    put("port", port)
+                    put("method", split[0])
+                    put("password", split[1])
+                }
             )
         }
 
@@ -547,11 +504,11 @@ object ProfileCodec {
                                 )
                             }
 
-                        put(
-                            "allowInsecure",
-                            q["allowInsecure"] == "1" ||
-                                q["allowInsecure"] == "true"
-                        )
+                        (q["pcs"] ?: q["pinSHA256"] ?: q["pin"])
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let {
+                                put("pinnedPeerCertSha256", it.trim())
+                            }
                     }
                 )
             }
