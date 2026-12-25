@@ -20,6 +20,7 @@ object Customization {
     private const val KEY_DIM = "appearance_wallpaper_dim"
     private const val KEY_CARD_ALPHA = "appearance_card_alpha"
     private const val KEY_CORNER = "appearance_corner_radius"
+    private const val KEY_BUTTON_STYLE = "appearance_button_style"
 
     data class Palette(
         /** Например "midnight:dark" или "midnight:light". */
@@ -64,6 +65,28 @@ object Customization {
                 Color.rgb(21, 28, 43),
                 Color.rgb(98, 111, 136),
                 Color.rgb(47, 109, 196),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "solsrng",
+            dark = Palette(
+                "solsrng:dark", "Sol's RNG",
+                Color.rgb(14, 14, 14),
+                Color.rgb(34, 34, 34),
+                Color.rgb(245, 245, 245),
+                Color.rgb(170, 170, 170),
+                Color.rgb(255, 210, 74),
+                false
+            ),
+            light = Palette(
+                "solsrng:light", "Sol's RNG",
+                Color.rgb(196, 196, 196),
+                Color.rgb(226, 226, 226),
+                Color.rgb(18, 18, 18),
+                Color.rgb(82, 82, 82),
+                Color.rgb(255, 200, 55),
                 true
             ),
             defaultDark = true
@@ -566,6 +589,17 @@ object Customization {
             .apply()
     }
 
+    fun buttonStyle(context: Context): AppButtonStyle =
+        AppButtonStyle.fromKey(
+            prefs(context).getString(KEY_BUTTON_STYLE, null)
+        )
+
+    fun setButtonStyle(context: Context, style: AppButtonStyle) {
+        prefs(context).edit()
+            .putString(KEY_BUTTON_STYLE, style.key)
+            .apply()
+    }
+
     fun resetAppearance(context: Context) {
         prefs(context).edit()
             .remove(KEY_PRESET)
@@ -576,6 +610,7 @@ object Customization {
             .remove(KEY_DIM)
             .remove(KEY_CARD_ALPHA)
             .remove(KEY_CORNER)
+            .remove(KEY_BUTTON_STYLE)
             .apply()
     }
 
