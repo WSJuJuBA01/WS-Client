@@ -79,17 +79,38 @@ private fun pill(
     label: String,
     bg: Int,
     fg: Int,
+    style: AppButtonStyle,
+    palette: Customization.Palette,
+    tint: Int,
+    emphasized: Boolean,
     onClick: () -> Unit
 ): TextView =
     TextView(ctx).apply {
         text = label
         textSize = 14f
         gravity = Gravity.CENTER
-        setTextColor(fg)
-        typeface = mediumFont()
+        setTextColor(
+            Ui.buttonContentColor(
+                style,
+                palette,
+                tint,
+                emphasized,
+                fg
+            )
+        )
+        typeface = Ui.buttonTypeface(style)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        background = roundFill(bg, ctx.pxf(15f))
+        background = Ui.buttonBackground(
+            ctx,
+            style,
+            palette,
+            tint,
+            15f,
+            emphasized,
+            bg,
+            tint
+        )
         isClickable = true
         isFocusable = true
         Ui.pressable(this)
@@ -336,6 +357,7 @@ class AppDialog private constructor(private val dialog: Dialog) {
             val ctx = context
             val p = Customization.palette(ctx)
             val accent = Customization.accent(ctx)
+            val style = Customization.buttonStyle(ctx)
             val active = if (p.isLight) accent else Ui.mix(accent, Color.WHITE, 0.3f)
             val inner = Ui.mix(p.surface, p.foreground, 0.08f)
 
@@ -504,7 +526,16 @@ class AppDialog private constructor(private val dialog: Dialog) {
 
                 negativeText?.let { label ->
                     bar.addView(
-                        pill(ctx, label, inner, p.foreground) {
+                        pill(
+                            ctx,
+                            label,
+                            inner,
+                            p.foreground,
+                            style,
+                            p,
+                            accent,
+                            false
+                        ) {
                             result.dismiss()
                             negativeAction?.invoke(result, 0)
                         },
@@ -516,7 +547,16 @@ class AppDialog private constructor(private val dialog: Dialog) {
                     val bg = if (positiveDanger) DANGER_COLOR else accent
 
                     bar.addView(
-                        pill(ctx, label, bg, Color.WHITE) {
+                        pill(
+                            ctx,
+                            label,
+                            bg,
+                            Color.WHITE,
+                            style,
+                            p,
+                            bg,
+                            true
+                        ) {
                             result.dismiss()
                             positiveAction?.invoke(result, 0)
                         },
