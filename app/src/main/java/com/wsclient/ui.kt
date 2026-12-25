@@ -178,9 +178,21 @@ object Ui {
                 }
 
             AppButtonStyle.SOL_RNG ->
-                SolButtonDrawable(
+                SolPanelDrawable(
                     density,
-                    emphasized
+                    if (emphasized) {
+                        Color.argb(240, 12, 12, 12)
+                    } else {
+                        Color.argb(224, 38, 38, 38)
+                    },
+                    if (emphasized) {
+                        Color.WHITE
+                    } else {
+                        Color.rgb(232, 232, 232)
+                    },
+                    emphasized,
+                    border = true,
+                    brackets = true
                 )
 
             AppButtonStyle.NEON ->
@@ -293,6 +305,180 @@ object Ui {
         }
     }
 
+    /** Цвет фона/рамки для карточек, строк, плашек в выбранном стиле кнопок. */
+    fun themeShape(
+        context: Context,
+        style: AppButtonStyle,
+        palette: Customization.Palette,
+        accent: Int,
+        radiusDp: Float,
+        color: Int,
+        border: Boolean = false,
+        selected: Boolean = false
+    ): Drawable {
+        val density = context.resources.displayMetrics.density
+        val radius = radiusDp * density
+
+        return when (style) {
+            AppButtonStyle.SOL_RNG ->
+                SolPanelDrawable(
+                    density,
+                    if (selected) {
+                        mixAlpha(color, accent, 0.16f)
+                    } else {
+                        color
+                    },
+                    palette.foreground,
+                    selected,
+                    border = true,
+                    brackets = true
+                )
+
+            AppButtonStyle.NEON ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+                    setColor(
+                        if (selected) {
+                            mixAlpha(color, accent, 0.20f)
+                        } else {
+                            mixAlpha(color, Color.BLACK, 0.30f)
+                        }
+                    )
+                    setStroke(
+                        (density * 1.4f).toInt().coerceAtLeast(1),
+                        if (selected) {
+                            accent
+                        } else {
+                            withAlpha(mix(accent, Color.WHITE, 0.18f), 85)
+                        }
+                    )
+                }
+
+            AppButtonStyle.GLASS ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+                    orientation = GradientDrawable.Orientation.TOP_BOTTOM
+
+                    if (selected) {
+                        colors = intArrayOf(
+                            scaleAlpha(mixAlpha(color, accent, 0.18f), 0.96f),
+                            scaleAlpha(mixAlpha(color, accent, 0.08f), 0.78f)
+                        )
+                    } else {
+                        colors = intArrayOf(
+                            scaleAlpha(mixAlpha(color, Color.WHITE, 0.18f), 0.92f),
+                            scaleAlpha(mixAlpha(color, Color.BLACK, 0.06f), 0.74f)
+                        )
+                    }
+
+                    setStroke(
+                        (density * 1.2f).toInt().coerceAtLeast(1),
+                        if (selected) {
+                            withAlpha(accent, 95)
+                        } else {
+                            withAlpha(palette.foreground, 46)
+                        }
+                    )
+                }
+
+            AppButtonStyle.CLASSIC ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+                    setColor(color)
+                    if (border || selected) {
+                        setStroke(
+                            density.toInt().coerceAtLeast(1),
+                            if (selected) {
+                                withAlpha(accent, 90)
+                            } else {
+                                withAlpha(palette.foreground, 14)
+                            }
+                        )
+                    }
+                }
+        }
+    }
+
+    /** Фон поля ввода в выбранном стиле кнопок. */
+    fun fieldBackground(
+        context: Context,
+        style: AppButtonStyle,
+        palette: Customization.Palette,
+        accent: Int,
+        radiusDp: Float,
+        color: Int
+    ): Drawable {
+        val density = context.resources.displayMetrics.density
+        val radius = radiusDp * density
+
+        return when (style) {
+            AppButtonStyle.SOL_RNG ->
+                SolPanelDrawable(
+                    density,
+                    scaleAlpha(mixAlpha(color, palette.background, 0.25f), 0.94f),
+                    palette.foreground,
+                    false,
+                    border = true,
+                    brackets = true
+                )
+
+            AppButtonStyle.NEON ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+                    setColor(
+                        scaleAlpha(
+                            mixAlpha(
+                                color,
+                                Color.BLACK,
+                                if (palette.isLight) 0.05f else 0.30f
+                            ),
+                            0.94f
+                        )
+                    )
+                    setStroke(
+                        (density * 1.4f).toInt().coerceAtLeast(1),
+                        withAlpha(accent, 88)
+                    )
+                }
+
+            AppButtonStyle.GLASS ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+                    setColor(scaleAlpha(color, 0.50f))
+                    setStroke(
+                        (density * 1.2f).toInt().coerceAtLeast(1),
+                        withAlpha(palette.foreground, 44)
+                    )
+                }
+
+            AppButtonStyle.CLASSIC ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+                    setColor(color)
+                }
+        }
+    }
+
+    /** Умножает альфа-канал цвета на [factor] (0..1). */
+    fun scaleAlpha(color: Int, factor: Float): Int =
+        Color.argb(
+            (Color.alpha(color) * factor.coerceIn(0f, 1f)).toInt().coerceIn(0, 255),
+            Color.red(color),
+            Color.green(color),
+            Color.blue(color)
+        )
+
+    /** Смешивает цвета, сохраняя альфу первого цвета. */
+    fun mixAlpha(a: Int, b: Int, t: Float): Int {
+        val mixed = mix(a, b, t)
+        return Color.argb(
+            Color.alpha(a),
+            Color.red(mixed),
+            Color.green(mixed),
+            Color.blue(mixed)
+        )
+    }
+
     fun buttonContentColor(
         style: AppButtonStyle,
         palette: Customization.Palette,
@@ -326,32 +512,54 @@ object Ui {
                 palette.foreground
         }
 
-    /** Шрифт кнопок: у Sol's RNG — ретро-моноширинный, как в игре. */
-    fun buttonTypeface(style: AppButtonStyle): Typeface =
+    /** Шрифт интерфейса: у Sol's RNG — моноширинный, как в игре. */
+    fun typefaceFor(style: AppButtonStyle, bold: Boolean): Typeface =
         when (style) {
             AppButtonStyle.SOL_RNG ->
-                Typeface.create("monospace", Typeface.BOLD)
+                Typeface.create(
+                    "monospace",
+                    if (bold) Typeface.BOLD else Typeface.NORMAL
+                )
             else ->
-                Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                Typeface.create(
+                    if (bold) "sans-serif-medium" else "sans-serif",
+                    Typeface.NORMAL
+                )
         }
+
+    /** Шрифт кнопок: у Sol's RNG — ретро-моноширинный, как в игре. */
+    fun buttonTypeface(style: AppButtonStyle): Typeface =
+        typefaceFor(style, true)
 }
 
 /**
- * Кнопка в стиле UI Sol's RNG со скриншота: чёрная/тёмно-серая
- * полупрозрачная панель, тонкая светлая рамка и уголки-скобки.
+ * Панель в стиле UI Sol's RNG со скриншота: чёрная/тёмно-серая
+ * полупрозрачная прямоугольная панель, тонкая рамка и короткие
+ * уголки-скобки ровно по углам (фиксированного размера, без растягивания).
  */
-private class SolButtonDrawable(
+private class SolPanelDrawable(
     private val density: Float,
-    private val emphasized: Boolean
+    private val fillColor: Int,
+    private val frameColor: Int,
+    private val emphasized: Boolean,
+    private val border: Boolean,
+    private val brackets: Boolean
 ) : Drawable() {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.SQUARE
+        strokeJoin = Paint.Join.MITER
+    }
+    private val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.BUTT
+        strokeJoin = Paint.Join.MITER
     }
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val clipPath = Path()
+    private val bracketPath = Path()
     private var alphaScale = 255
 
     override fun draw(canvas: Canvas) {
@@ -359,10 +567,10 @@ private class SolButtonDrawable(
         if (b.isEmpty) return
 
         val a = alphaScale / 255f
-        val stroke = density * (
-            if (emphasized) 1.7f else 1.3f
-            )
-        val inset = stroke / 2f + density * 0.5f
+        val thin = density * (if (emphasized) 1.6f else 1.2f)
+        val thick = density * (if (emphasized) 2.4f else 1.8f)
+        val inset = maxOf(thin, if (brackets) thick else thin) / 2f +
+            density * 1f
 
         rect.set(
             b.left + inset,
@@ -370,194 +578,137 @@ private class SolButtonDrawable(
             b.right - inset,
             b.bottom - inset
         )
+        if (rect.width() <= 0f || rect.height() <= 0f) return
 
-        // У кнопок на фото почти прямые углы.
-        val corner = (density * 3f).coerceAtMost(rect.height() / 2f)
+        val fillAlpha = Color.alpha(fillColor)
+        val frameLum =
+            0.299f * Color.red(frameColor) +
+                0.587f * Color.green(frameColor) +
+                0.114f * Color.blue(frameColor)
+        // Тёмная рамка используется на светлых панелях (светлая тема).
+        val lightSurface = frameLum < 130f
 
-        // Чёрная панель: на тёмном фоне почти чёрная, на светлом — серая
-        // из-за полупрозрачности, как и просил пользователь.
-        val topBase = if (emphasized) {
-            Color.rgb(14, 14, 14)
-        } else {
-            Color.rgb(38, 38, 38)
-        }
-        val bottomBase = if (emphasized) {
-            Color.rgb(4, 4, 4)
-        } else {
-            Color.rgb(22, 22, 22)
-        }
-
-        fill.shader = LinearGradient(
-            rect.left,
-            rect.top,
-            rect.left,
-            rect.bottom,
-            intArrayOf(topBase, bottomBase),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        fill.alpha = (
-            (if (emphasized) 236 else 222) * a
-            ).toInt().coerceIn(0, 255)
-
-        clipPath.reset()
-        clipPath.addRoundRect(
-            rect,
-            corner,
-            corner,
-            Path.Direction.CW
-        )
-
-        val save = canvas.save()
-        canvas.clipPath(clipPath)
-        canvas.drawRect(rect, fill)
-
-        // Нейтральный блик сверху и затемнение у нижней кромки.
-        shine.color = Color.argb(
-            (16 * a).toInt(),
-            255,
-            255,
-            255
-        )
-        canvas.drawRect(
-            rect.left,
-            rect.top,
-            rect.right,
-            rect.top + rect.height() * 0.42f,
-            shine
-        )
-
-        shine.color = Color.argb((48 * a).toInt(), 0, 0, 0)
-        canvas.drawRect(
-            rect.left,
-            rect.bottom - rect.height() * 0.18f,
-            rect.right,
-            rect.bottom,
-            shine
-        )
-        canvas.restoreToCount(save)
-
-        // Тонкая полная светлая рамка.
-        border.strokeWidth = stroke
-        border.color = if (emphasized) {
-            Color.argb(245, 255, 255, 255)
-        } else {
-            Color.argb(200, 216, 216, 216)
-        }
-        border.alpha = (border.alpha * a).toInt().coerceIn(0, 255)
-        canvas.drawRoundRect(rect, corner, corner, border)
-
-        // Уголки-скобки, как на ретро-кнопках в игре.
-        val bracketWidth = density * (
-            if (emphasized) 2.6f else 2.1f
+        if (fillAlpha > 0) {
+            val base = Color.rgb(
+                Color.red(fillColor),
+                Color.green(fillColor),
+                Color.blue(fillColor)
             )
-        val len = (
-            density * (if (emphasized) 13f else 11f)
+            val top = Ui.mix(base, Color.WHITE, if (emphasized) 0.03f else 0.05f)
+            val bottom = Ui.mix(
+                base,
+                Color.BLACK,
+                if (lightSurface) 0.10f else 0.32f
             )
-            .coerceAtMost(rect.height() * 0.44f)
-        val l = rect.left
-        val t = rect.top
-        val r = rect.right
-        val btm = rect.bottom
-        val off = bracketWidth / 2f
 
-        border.strokeWidth = bracketWidth
-        border.color = if (emphasized) {
-            Color.WHITE
-        } else {
-            Color.rgb(232, 232, 232)
-        }
-        border.alpha = (255 * a).toInt().coerceIn(0, 255)
+            fill.shader = LinearGradient(
+                rect.left,
+                rect.top,
+                rect.left,
+                rect.bottom,
+                intArrayOf(top, bottom),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            fill.alpha = (fillAlpha * a).toInt().coerceIn(0, 255)
 
-        // Верхний левый угол.
-        canvas.drawLine(
-            l + off,
-            t + off,
-            l + len,
-            t + off,
-            border
-        )
-        canvas.drawLine(
-            l + off,
-            t + off,
-            l + off,
-            t + len,
-            border
-        )
+            clipPath.reset()
+            clipPath.addRect(rect, Path.Direction.CW)
 
-        // Верхний правый угол.
-        canvas.drawLine(
-            r - off,
-            t + off,
-            r - len,
-            t + off,
-            border
-        )
-        canvas.drawLine(
-            r - off,
-            t + off,
-            r - off,
-            t + len,
-            border
-        )
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
+            canvas.drawRect(rect, fill)
 
-        // Нижний левый угол.
-        canvas.drawLine(
-            l + off,
-            btm - off,
-            l + len,
-            btm - off,
-            border
-        )
-        canvas.drawLine(
-            l + off,
-            btm - off,
-            l + off,
-            btm - len,
-            border
-        )
-
-        // Нижний правый угол.
-        canvas.drawLine(
-            r - off,
-            btm - off,
-            r - len,
-            btm - off,
-            border
-        )
-        canvas.drawLine(
-            r - off,
-            btm - off,
-            r - off,
-            btm - len,
-            border
-        )
-
-        // Маленькие тёмные пропилы на длинных сторонах рамки.
-        if (r - l > density * 92f) {
-            val midX = (l + r) / 2f
-            val cut = density * 2.4f
             shine.color = Color.argb(
-                (240 * a).toInt(),
-                20,
-                20,
-                20
+                ((if (lightSurface) 8 else 12) * a).toInt(),
+                255,
+                255,
+                255
+            )
+            canvas.drawRect(
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.top + rect.height() * 0.42f,
+                shine
             )
 
-            canvas.drawRect(
-                midX - cut,
-                t - stroke,
-                midX + cut,
-                t + stroke,
-                shine
+            shine.color = Color.argb(
+                ((if (lightSurface) 10 else 36) * a).toInt(),
+                0,
+                0,
+                0
             )
             canvas.drawRect(
-                midX - cut,
-                btm - stroke,
-                midX + cut,
-                btm + stroke,
+                rect.left,
+                rect.bottom - rect.height() * 0.18f,
+                rect.right,
+                rect.bottom,
                 shine
             )
+            canvas.restoreToCount(save)
+        }
+
+        if (border) {
+            borderPaint.strokeWidth = thin
+            val borderAlpha = if (emphasized) {
+                235
+            } else if (lightSurface) {
+                160
+            } else {
+                190
+            }
+            borderPaint.color = Color.argb(
+                (borderAlpha * a).toInt().coerceIn(0, 255),
+                Color.red(frameColor),
+                Color.green(frameColor),
+                Color.blue(frameColor)
+            )
+            canvas.drawRect(rect, borderPaint)
+        }
+
+        if (brackets) {
+            // Фиксированная длина уголка (в dp): не зависит от ширины
+            // и высоты панели. Ограничение только для очень маленьких
+            // элементов, чтобы уголки не налезали друг на друга.
+            val arm = minOf(
+                density * (if (emphasized) 12f else 10f),
+                rect.width() * 0.28f,
+                rect.height() * 0.30f
+            )
+
+            if (arm > density) {
+                bracketPath.reset()
+
+                // Верхний левый угол.
+                bracketPath.moveTo(rect.left, rect.top + arm)
+                bracketPath.lineTo(rect.left, rect.top)
+                bracketPath.lineTo(rect.left + arm, rect.top)
+
+                // Верхний правый угол.
+                bracketPath.moveTo(rect.right - arm, rect.top)
+                bracketPath.lineTo(rect.right, rect.top)
+                bracketPath.lineTo(rect.right, rect.top + arm)
+
+                // Нижний левый угол.
+                bracketPath.moveTo(rect.left, rect.bottom - arm)
+                bracketPath.lineTo(rect.left, rect.bottom)
+                bracketPath.lineTo(rect.left + arm, rect.bottom)
+
+                // Нижний правый угол.
+                bracketPath.moveTo(rect.right - arm, rect.bottom)
+                bracketPath.lineTo(rect.right, rect.bottom)
+                bracketPath.lineTo(rect.right, rect.bottom - arm)
+
+                bracketPaint.strokeWidth = thick
+                bracketPaint.color = Color.argb(
+                    (255 * a).toInt().coerceIn(0, 255),
+                    Color.red(frameColor),
+                    Color.green(frameColor),
+                    Color.blue(frameColor)
+                )
+                canvas.drawPath(bracketPath, bracketPaint)
+            }
         }
     }
 
@@ -568,7 +719,8 @@ private class SolButtonDrawable(
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
         fill.colorFilter = colorFilter
-        border.colorFilter = colorFilter
+        borderPaint.colorFilter = colorFilter
+        bracketPaint.colorFilter = colorFilter
         shine.colorFilter = colorFilter
         invalidateSelf()
     }
@@ -764,6 +916,16 @@ class PowerButtonView(context: Context) : View(context) {
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val style = Customization.buttonStyle(context)
+    private val densityValue = context.resources.displayMetrics.density
+    private val solPanel = SolPanelDrawable(
+        densityValue,
+        Color.argb(240, 10, 10, 10),
+        Color.WHITE,
+        true,
+        border = true,
+        brackets = true
+    )
     private var ringColor = Color.WHITE
     private var fillColor = Color.TRANSPARENT
     private var spinning = false
@@ -824,6 +986,188 @@ class PowerButtonView(context: Context) : View(context) {
         val cx = width / 2f
         val cy = height / 2f
         val stroke = 3f * d
+
+        if (style == AppButtonStyle.SOL_RNG) {
+            solPanel.setBounds(0, 0, width, height)
+            solPanel.draw(canvas)
+
+            val r = min(cx, cy) - 25f * d
+            if (r <= 0f) return
+
+            fill.color = fillColor
+            canvas.drawCircle(cx, cy, r, fill)
+
+            ring.style = Paint.Style.STROKE
+            ring.strokeWidth = stroke
+            ring.strokeCap = Paint.Cap.BUTT
+            ring.color = ringColor
+            ring.alpha = 255
+
+            if (spinning) {
+                val pulse = 0.5f + 0.5f * sin(phase * Math.PI * 2.0).toFloat()
+                ring.alpha = (55 + 95 * pulse).toInt().coerceIn(0, 255)
+                ring.strokeWidth = stroke * (0.85f + 0.25f * pulse)
+                canvas.drawCircle(cx, cy, r, ring)
+
+                ring.alpha = 255
+                ring.strokeWidth = stroke
+                val start = phase * 360f - 90f
+                val sweep = 230f
+                val square = RectF(cx - r, cy - r, cx + r, cy + r)
+                canvas.drawArc(square, start, sweep, false, ring)
+
+                val head = Math.toRadians((start + sweep).toDouble())
+                fill.color = ringColor
+                canvas.drawRect(
+                    cx + r * cos(head).toFloat() - stroke,
+                    cy + r * sin(head).toFloat() - stroke,
+                    cx + r * cos(head).toFloat() + stroke,
+                    cy + r * sin(head).toFloat() + stroke,
+                    fill
+                )
+            } else {
+                canvas.drawCircle(cx, cy, r, ring)
+            }
+
+            val g = 40f * d
+            canvas.save()
+            canvas.translate(cx - g / 2f, cy - g / 2f)
+            Glyphs.draw(canvas, Glyph.POWER, g, ringColor, glyph)
+            canvas.restore()
+            return
+        }
+
+        if (style == AppButtonStyle.NEON) {
+            val r = min(cx, cy) - 9f * d
+            if (r <= 0f) return
+
+            fill.color = Color.argb(150, 8, 8, 14)
+            canvas.drawCircle(cx, cy, r, fill)
+
+            ring.style = Paint.Style.STROKE
+            ring.strokeCap = Paint.Cap.ROUND
+            ring.color = ringColor
+
+            if (spinning) {
+                val pulse = 0.5f + 0.5f * sin(phase * Math.PI * 2.0).toFloat()
+                ring.alpha = (50 + 70 * pulse).toInt().coerceIn(0, 255)
+                ring.strokeWidth = stroke * 3.4f
+                canvas.drawCircle(cx, cy, r, ring)
+
+                ring.alpha = 255
+                ring.strokeWidth = stroke
+                val start = phase * 360f - 90f
+                val sweep = 230f
+                canvas.drawArc(
+                    RectF(cx - r, cy - r, cx + r, cy + r),
+                    start,
+                    sweep,
+                    false,
+                    ring
+                )
+
+                ring.alpha = 130
+                ring.strokeWidth = stroke * 2.4f
+                canvas.drawArc(
+                    RectF(cx - r, cy - r, cx + r, cy + r),
+                    start,
+                    sweep,
+                    false,
+                    ring
+                )
+
+                ring.alpha = 255
+                ring.strokeWidth = stroke
+                val head = Math.toRadians((start + sweep).toDouble())
+                fill.color = ringColor
+                canvas.drawCircle(
+                    cx + r * cos(head).toFloat(),
+                    cy + r * sin(head).toFloat(),
+                    stroke * 0.9f,
+                    fill
+                )
+            } else {
+                ring.alpha = 65
+                ring.strokeWidth = stroke * 3.2f
+                canvas.drawCircle(cx, cy, r, ring)
+
+                ring.alpha = 255
+                ring.strokeWidth = stroke
+                canvas.drawCircle(cx, cy, r, ring)
+            }
+
+            val g = 40f * d
+            canvas.save()
+            canvas.translate(cx - g / 2f, cy - g / 2f)
+            Glyphs.draw(canvas, Glyph.POWER, g, ringColor, glyph)
+            canvas.restore()
+            return
+        }
+
+        if (style == AppButtonStyle.GLASS) {
+            val r = min(cx, cy) - stroke * 1.3f
+            if (r <= 0f) return
+
+            fill.color = Color.argb(26, 255, 255, 255)
+            canvas.drawCircle(cx, cy, r, fill)
+
+            fill.color = fillColor
+            canvas.drawCircle(cx, cy, r - 2f * d, fill)
+
+            ring.style = Paint.Style.STROKE
+            ring.strokeCap = Paint.Cap.ROUND
+            ring.strokeWidth = stroke * 0.62f
+            ring.color = Color.argb(135, 255, 255, 255)
+            ring.alpha = 135
+            canvas.drawCircle(cx, cy, r, ring)
+
+            ring.strokeWidth = stroke
+            ring.color = ringColor
+            ring.alpha = 255
+            if (spinning) {
+                val start = phase * 360f - 90f
+                val sweep = 230f
+                canvas.drawArc(
+                    RectF(cx - r, cy - r, cx + r, cy + r),
+                    start,
+                    sweep,
+                    false,
+                    ring
+                )
+                val head = Math.toRadians((start + sweep).toDouble())
+                fill.color = ringColor
+                canvas.drawCircle(
+                    cx + r * cos(head).toFloat(),
+                    cy + r * sin(head).toFloat(),
+                    stroke * 0.62f,
+                    fill
+                )
+            } else {
+                ring.color = Ui.mix(ringColor, Color.WHITE, 0.25f)
+                canvas.drawCircle(cx, cy, r, ring)
+            }
+
+            // Светлый блик сверху слева, как на стеклянной кнопке.
+            ring.strokeWidth = stroke * 1.2f
+            ring.color = Color.argb(90, 255, 255, 255)
+            ring.alpha = 90
+            val shineR = r - 5f * d
+            canvas.drawArc(
+                RectF(cx - shineR, cy - shineR, cx + shineR, cy + shineR),
+                205f,
+                85f,
+                false,
+                ring
+            )
+
+            val g = 40f * d
+            canvas.save()
+            canvas.translate(cx - g / 2f, cy - g / 2f)
+            Glyphs.draw(canvas, Glyph.POWER, g, ringColor, glyph)
+            canvas.restore()
+            return
+        }
+
         val r = min(cx, cy) - stroke
 
         fill.color = fillColor
