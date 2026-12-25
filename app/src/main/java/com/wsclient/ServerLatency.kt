@@ -6,7 +6,7 @@ import java.net.URL
 object ServerLatency {
 
     const val DEFAULT_TEST_URL =
-        "https://www.google.com/generate_204"
+        "https://cp.cloudflare.com/generate_204"
 
     /**
      * Измеряет задержку HTTP GET через outbound конкретного профиля.
