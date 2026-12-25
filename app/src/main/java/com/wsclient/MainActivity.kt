@@ -64,7 +64,9 @@ class MainActivity : Activity() {
     private lateinit var powerButton: PowerButtonView
     private lateinit var homeServerName: TextView
     private lateinit var homeServerInfo: TextView
+    private lateinit var homeSubscriptionName: TextView
     private lateinit var homeServersTitle: TextView
+    private lateinit var homeSubscriptionActions: LinearLayout
     private lateinit var homeServersList: LinearLayout
     private lateinit var homeServersSection: LinearLayout
     private lateinit var serversList: LinearLayout
@@ -94,6 +96,10 @@ class MainActivity : Activity() {
 
     // ID серверов, для которых проверка уже выполняется.
     private val pingingIds =
+        ConcurrentHashMap.newKeySet<String>()
+
+    // Подписки, которые обновляются в данный момент.
+    private val refreshingSubscriptionIds =
         ConcurrentHashMap.newKeySet<String>()
 
     private var selectedId: String? = null
@@ -728,8 +734,20 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
 
+        homeSubscriptionName = text(
+            "",
+            12.5f,
+            activeColor,
+            true
+        ).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(5), 0, 0)
+        }
+
         serverText.addView(homeServerName)
         serverText.addView(homeServerInfo)
+        serverText.addView(homeSubscriptionName)
 
         serverCard.addView(
             serverText,
@@ -775,11 +793,18 @@ class MainActivity : Activity() {
 
         homeServersHead.addView(allServers)
 
+        homeSubscriptionActions = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(8))
+        }
+
         homeServersList = LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
         }
 
         homeServersSection.addView(homeServersHead)
+        homeServersSection.addView(homeSubscriptionActions)
         homeServersSection.addView(homeServersList)
 
         addView(homeServersSection)
@@ -950,8 +975,8 @@ class MainActivity : Activity() {
                     ?: profiles.firstOrNull()?.id
         }
 
-        refreshHomeServer(profiles)
-        refreshHomeServers(profiles)
+        refreshHomeServer(profiles, groups)
+        refreshHomeServers(profiles, groups)
         serversList.removeAllViews()
 
         if (profiles.isEmpty()) {
@@ -1046,7 +1071,8 @@ class MainActivity : Activity() {
         }
 
     private fun refreshHomeServers(
-        profiles: List<ServerProfile>
+        profiles: List<ServerProfile>,
+        groups: List<SubscriptionGroup>
     ) {
         if (!::homeServersList.isInitialized) return
 
@@ -1056,17 +1082,80 @@ class MainActivity : Activity() {
 
         homeServersList.removeAllViews()
 
+        if (::homeSubscriptionActions.isInitialized) {
+            homeSubscriptionActions.removeAllViews()
+            homeSubscriptionActions.visibility = View.GONE
+        }
+
         if (!show) return
 
-        homeServersTitle.text =
-            "СЕРВЕРЫ · ${profiles.size}"
+        val profilesById = profiles.associateBy { it.id }
 
-        if (profiles.isEmpty()) {
+        val orderedGroups = groups.sortedByDescending {
+            SubscriptionStore.isPinned(this, it.id)
+        }
+
+        val selectedGroup = selectedId?.let { id ->
+            orderedGroups.firstOrNull { it.profileIds.contains(id) }
+        }
+
+        val subscriptionMembers =
+            selectedGroup?.profileIds
+                ?.mapNotNull { profilesById[it] }
+                .orEmpty()
+
+        if (selectedGroup != null) {
+            homeServersTitle.text =
+                "${selectedGroup.title} · СЕРВЕРЫ · ${subscriptionMembers.size}"
+
+            homeSubscriptionActions.visibility = View.VISIBLE
+
+            homeSubscriptionActions.addView(
+                groupButton(
+                    Glyph.GAUGE,
+                    "Пинг"
+                ) {
+                    pingServers(subscriptionMembers)
+                },
+                lp(0, dp(64), 1f).apply {
+                    rightMargin = dp(4)
+                }
+            )
+
+            val busy = selectedGroup.id in refreshingSubscriptionIds
+
+            homeSubscriptionActions.addView(
+                groupButton(
+                    Glyph.REFRESH,
+                    if (busy) "Обновляю…" else "Обновить"
+                ) {
+                    refreshSubscription(selectedGroup)
+                },
+                lp(0, dp(64), 1f).apply {
+                    leftMargin = dp(4)
+                }
+            )
+        } else {
+            homeServersTitle.text = "СЕРВЕРЫ · ${profiles.size}"
+        }
+
+        val source =
+            if (selectedGroup != null) {
+                subscriptionMembers
+            } else {
+                profiles
+            }
+
+        if (source.isEmpty()) {
             val empty = card(20, 16)
 
             empty.addView(
                 text(
-                    "Нет серверов",
+                    if (selectedGroup != null) {
+                        "В подписке пока нет серверов"
+                    } else {
+                        "Нет серверов"
+                    },
                     14f,
                     palette.foreground,
                     true
@@ -1078,7 +1167,11 @@ class MainActivity : Activity() {
 
             empty.addView(
                 text(
-                    "Нажми «+» на вкладке «Серверы» или «Импорт»",
+                    if (selectedGroup != null) {
+                        "Нажми «Обновить», чтобы загрузить серверы подписки"
+                    } else {
+                        "Нажми «+» на вкладке «Серверы» или «Импорт»"
+                    },
                     11f,
                     palette.muted
                 ).apply {
@@ -1092,19 +1185,31 @@ class MainActivity : Activity() {
             return
         }
 
-        val limit = AppSettings.homeServerLimit(this)
-        val sorted = orderedProfiles(profiles)
+        val sorted = orderedProfiles(source)
+
         val shown =
-            if (limit <= 0 || sorted.size <= limit) {
+            if (selectedGroup != null) {
+                // У выбранной подписки показываем все серверы,
+                // без ограничения «серверов на главной».
                 sorted
             } else {
-                sorted.take(limit)
+                val limit = AppSettings.homeServerLimit(this)
+
+                if (limit <= 0 || sorted.size <= limit) {
+                    sorted
+                } else {
+                    sorted.take(limit)
+                }
             }
 
         val card = card(22, 8)
 
         shown.forEachIndexed { index, profile ->
-            addHomeServerRow(profile, card)
+            addHomeServerRow(
+                profile,
+                card,
+                showPingAlways = selectedGroup != null
+            )
 
             if (index != shown.lastIndex) {
                 card.addView(
@@ -1149,7 +1254,8 @@ class MainActivity : Activity() {
 
     private fun addHomeServerRow(
         profile: ServerProfile,
-        parent: LinearLayout
+        parent: LinearLayout,
+        showPingAlways: Boolean = false
     ) {
         val selected = profile.id == selectedId
 
@@ -1229,43 +1335,41 @@ class MainActivity : Activity() {
         val ping = pingResults[profile.id]
         val isPinging = profile.id in pingingIds
 
-        if (
-            AppSettings.showPingInList(this) &&
-            (isPinging || ping != null)
-        ) {
-            val label = if (isPinging) {
-                "…"
+        val showPing =
+            showPingAlways || AppSettings.showPingInList(this)
+
+        val label = if (isPinging) {
+            "…"
+        } else {
+            ping?.let { value ->
+                if (value < 0L) "ошибка" else "$value мс"
+            } ?: if (showPingAlways) "—" else ""
+        }
+
+        if (showPing && label.isNotEmpty()) {
+            val color = if (isPinging) {
+                palette.muted
             } else {
                 ping?.let { value ->
-                    if (value < 0L) "ошибка" else "$value мс"
-                }.orEmpty()
-            }
-
-            if (label.isNotEmpty()) {
-                val color = if (isPinging) {
-                    palette.muted
-                } else {
-                    ping?.let { value ->
-                        when {
-                            value < 0L -> RED
-                            value < 250L -> GREEN
-                            value < 600L -> AMBER
-                            else -> RED
-                        }
-                    } ?: palette.muted
-                }
-
-                row.addView(
-                    text(
-                        label,
-                        11f,
-                        color,
-                        true
-                    ).apply {
-                        setPadding(dp(6), 0, 0, 0)
+                    when {
+                        value < 0L -> RED
+                        value < 250L -> GREEN
+                        value < 600L -> AMBER
+                        else -> RED
                     }
-                )
+                } ?: palette.muted
             }
+
+            row.addView(
+                text(
+                    label,
+                    11f,
+                    color,
+                    true
+                ).apply {
+                    setPadding(dp(6), 0, 0, 0)
+                }
+            )
         }
 
         parent.addView(
@@ -1275,7 +1379,8 @@ class MainActivity : Activity() {
     }
 
     private fun refreshHomeServer(
-        profiles: List<ServerProfile>
+        profiles: List<ServerProfile>,
+        groups: List<SubscriptionGroup>
     ) {
         if (!::homeServerName.isInitialized) return
 
@@ -1291,6 +1396,29 @@ class MainActivity : Activity() {
                 "${server.protocol} · ${server.address}:${server.port}"
             } else {
                 "Добавьте сервер или подписку"
+            }
+
+        val selectedGroup = server?.let { selected ->
+            groups
+                .sortedByDescending {
+                    SubscriptionStore.isPinned(this, it.id)
+                }
+                .firstOrNull {
+                    selected.id in it.profileIds
+                }
+        }
+
+        homeSubscriptionName.text = when {
+            selectedGroup != null -> "Подписка: ${selectedGroup.title}"
+            server != null -> "Отдельный сервер"
+            else -> ""
+        }
+
+        homeSubscriptionName.visibility =
+            if (homeSubscriptionName.text.isNullOrEmpty()) {
+                View.GONE
+            } else {
+                View.VISIBLE
             }
     }
 
@@ -3037,7 +3165,8 @@ class MainActivity : Activity() {
 
     private fun updateSubscription(
         url: String,
-        customTitle: String = ""
+        customTitle: String = "",
+        onFinished: (() -> Unit)? = null
     ) {
         showMessage("Загружаю подписку…")
 
@@ -3085,6 +3214,7 @@ class MainActivity : Activity() {
                             }
                     }
 
+                    onFinished?.invoke()
                     refreshProfiles()
 
                     showMessage(
@@ -3098,6 +3228,9 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    onFinished?.invoke()
+                    refreshProfiles()
+
                     showMessage(
                         "Ошибка подписки: ${e.message}"
                     )
@@ -3140,8 +3273,19 @@ class MainActivity : Activity() {
     private fun refreshSubscription(
         group: SubscriptionGroup
     ) {
+        if (!refreshingSubscriptionIds.add(group.id)) {
+            showMessage(
+                "Обновление ${group.title} уже выполняется"
+            )
+            return
+        }
+
+        refreshProfiles()
         showMessage("Обновляю ${group.title}…")
-        updateSubscription(group.url, group.title)
+
+        updateSubscription(group.url, group.title) {
+            refreshingSubscriptionIds.remove(group.id)
+        }
     }
 
     private fun showGroupMenu(
