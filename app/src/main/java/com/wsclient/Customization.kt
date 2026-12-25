@@ -412,15 +412,23 @@ object Customization {
     )
 
     /** Список тем для выбора, показанных в текущем (тёмном или светлом) варианте. */
-    fun presets(context: Context): List<Palette> {
-        val dark = isDark(context)
-        return themes.map { if (dark) it.dark else it.light }
-    }
+    fun presets(context: Context): List<Palette> =
+        presets(isDark(context))
+
+    /** Список тем для выбора в заданном варианте (для живого предпросмотра). */
+    fun presets(dark: Boolean): List<Palette> =
+        themes.map { if (dark) it.dark else it.light }
 
     fun palette(context: Context): Palette {
         val theme = currentTheme(context)
 
         return if (isDark(context)) theme.dark else theme.light
+    }
+
+    /** Палитра темы без сохранения в настройки — для предпросмотра. */
+    fun palette(family: String, dark: Boolean): Palette {
+        val theme = themes.firstOrNull { it.id == family } ?: themes.first()
+        return if (dark) theme.dark else theme.light
     }
 
     private fun currentTheme(context: Context): Theme {
@@ -482,14 +490,18 @@ object Customization {
         toggleDark(context)
     }
 
-    fun accent(context: Context): Int {
+    fun accent(context: Context): Int =
+        customAccent(context) ?: palette(context).accent
+
+    /** Сохранённый пользовательский акцент или null, если используется цвет темы. */
+    fun customAccent(context: Context): Int? {
         val raw = prefs(context)
             .getString(KEY_ACCENT, null)
-            ?: return palette(context).accent
+            ?: return null
 
         return runCatching {
             Color.parseColor(raw)
-        }.getOrDefault(palette(context).accent)
+        }.getOrNull()
     }
 
     fun setAccent(context: Context, color: Int) {
@@ -580,7 +592,23 @@ object Customization {
 
     /** Applies a downsampled wallpaper to avoid decoding multi-megapixel images at full size. */
     fun applyWallpaper(context: Context, target: View) {
-        val uri = wallpaper(context) ?: return
+        applyWallpaper(
+            context,
+            target,
+            wallpaper(context),
+            dim(context)
+        )
+    }
+
+    /** Предпросмотр обоев с явными URI и затемнением без чтения настроек. */
+    fun applyWallpaper(
+        context: Context,
+        target: View,
+        uri: Uri?,
+        dimPercent: Int
+    ) {
+        if (uri == null) return
+
         val width = context.resources.displayMetrics.widthPixels
             .coerceAtLeast(1)
         val height = context.resources.displayMetrics.heightPixels
@@ -622,7 +650,7 @@ object Customization {
 
         val overlay = ColorDrawable(
             Color.argb(
-                dim(context) * 255 / 100,
+                dimPercent.coerceIn(0, 90) * 255 / 100,
                 0,
                 0,
                 0
