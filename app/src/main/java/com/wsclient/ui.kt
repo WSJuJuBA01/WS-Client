@@ -6,10 +6,17 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -25,6 +32,38 @@ import kotlin.math.sin
 enum class Glyph {
     POWER, DOWNLOAD, LAYERS, CHEVRON, GAUGE, REFRESH, MORE, SERVER, GLOBE, HOME, LIST, CHART, GEAR, PLUS,
     COPY, CHECK, TRASH, EDIT, PIN, LINK, CLOSE, CODE
+}
+
+enum class AppButtonStyle(
+    val key: String,
+    val title: String,
+    val description: String
+) {
+    CLASSIC(
+        "classic",
+        "Обычные",
+        "Мягкие карточки и стандартные кнопки"
+    ),
+    SOL_RNG(
+        "solsrng",
+        "Sol's RNG",
+        "Чёрные кнопки с белой рамкой-скобкой"
+    ),
+    NEON(
+        "neon",
+        "Неон",
+        "Тёмные кнопки с ярким светящимся контуром"
+    ),
+    GLASS(
+        "glass",
+        "Стекло",
+        "Полупрозрачные кнопки со светлым бликом"
+    );
+
+    companion object {
+        fun fromKey(key: String?): AppButtonStyle =
+            values().firstOrNull { it.key == key } ?: CLASSIC
+    }
 }
 
 object Ui {
@@ -96,6 +135,446 @@ object Ui {
             false
         }
     }
+
+    fun contrastColor(color: Int): Int {
+        val luminance =
+            0.299 * Color.red(color) +
+                0.587 * Color.green(color) +
+                0.114 * Color.blue(color)
+
+        return if (luminance > 155) {
+            Color.rgb(20, 20, 20)
+        } else {
+            Color.WHITE
+        }
+    }
+
+    /** Фон экрана: у Sol's RNG — ровный чёрный/серый без узоров. */
+    fun applyThemeBackground(
+        view: View,
+        palette: Customization.Palette
+    ) {
+        view.setBackgroundColor(palette.background)
+    }
+
+    fun buttonBackground(
+        context: Context,
+        style: AppButtonStyle,
+        palette: Customization.Palette,
+        accent: Int,
+        radiusDp: Float,
+        emphasized: Boolean = false,
+        baseColor: Int = palette.surface,
+        fillColor: Int = accent
+    ): Drawable {
+        val density = context.resources.displayMetrics.density
+        val radius = radiusDp * density
+
+        return when (style) {
+            AppButtonStyle.CLASSIC ->
+                GradientDrawable().apply {
+                    setColor(if (emphasized) fillColor else baseColor)
+                    cornerRadius = radius
+                }
+
+            AppButtonStyle.SOL_RNG ->
+                SolButtonDrawable(
+                    density,
+                    emphasized
+                )
+
+            AppButtonStyle.NEON ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+
+                    if (emphasized) {
+                        orientation =
+                            GradientDrawable.Orientation.LEFT_RIGHT
+                        colors = intArrayOf(
+                            mix(
+                                fillColor,
+                                Color.rgb(255, 78, 176),
+                                0.35f
+                            ),
+                            fillColor,
+                            mix(
+                                fillColor,
+                                Color.rgb(70, 196, 255),
+                                0.35f
+                            )
+                        )
+                    } else {
+                        setColor(
+                            withAlpha(
+                                mix(
+                                    palette.background,
+                                    Color.BLACK,
+                                    0.45f
+                                ),
+                                94
+                            )
+                        )
+                    }
+
+                    setStroke(
+                        (
+                            density * (
+                                if (emphasized) {
+                                    1.8f
+                                } else {
+                                    1.4f
+                                }
+                                )
+                            ).toInt().coerceAtLeast(1),
+                        if (emphasized) {
+                            mix(accent, Color.WHITE, 0.55f)
+                        } else {
+                            withAlpha(
+                                mix(
+                                    accent,
+                                    Color.WHITE,
+                                    0.22f
+                                ),
+                                90
+                            )
+                        }
+                    )
+                }
+
+            AppButtonStyle.GLASS ->
+                GradientDrawable().apply {
+                    cornerRadius = radius
+                    orientation =
+                        GradientDrawable.Orientation.TOP_BOTTOM
+
+                    if (emphasized) {
+                        colors = intArrayOf(
+                            withAlpha(
+                                mix(
+                                    fillColor,
+                                    Color.WHITE,
+                                    0.35f
+                                ),
+                                88
+                            ),
+                            withAlpha(
+                                mix(
+                                    fillColor,
+                                    Color.BLACK,
+                                    0.12f
+                                ),
+                                64
+                            )
+                        )
+                        setStroke(
+                            (density * 1.3f).toInt()
+                                .coerceAtLeast(1),
+                            withAlpha(Color.WHITE, 125)
+                        )
+                    } else {
+                        colors = intArrayOf(
+                            withAlpha(
+                                mix(
+                                    palette.surface,
+                                    Color.WHITE,
+                                    0.16f
+                                ),
+                                72
+                            ),
+                            withAlpha(palette.surface, 42)
+                        )
+                        setStroke(
+                            (density * 1.2f).toInt()
+                                .coerceAtLeast(1),
+                            withAlpha(palette.foreground, 36)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun buttonContentColor(
+        style: AppButtonStyle,
+        palette: Customization.Palette,
+        accent: Int,
+        emphasized: Boolean,
+        baseTextColor: Int
+    ): Int =
+        when (style) {
+            AppButtonStyle.CLASSIC ->
+                if (emphasized) {
+                    contrastColor(accent)
+                } else {
+                    baseTextColor
+                }
+
+            AppButtonStyle.SOL_RNG ->
+                if (emphasized) {
+                    Color.WHITE
+                } else {
+                    Color.rgb(238, 238, 238)
+                }
+
+            AppButtonStyle.NEON ->
+                if (emphasized) {
+                    Color.WHITE
+                } else {
+                    mix(accent, Color.WHITE, 0.55f)
+                }
+
+            AppButtonStyle.GLASS ->
+                palette.foreground
+        }
+
+    /** Шрифт кнопок: у Sol's RNG — ретро-моноширинный, как в игре. */
+    fun buttonTypeface(style: AppButtonStyle): Typeface =
+        when (style) {
+            AppButtonStyle.SOL_RNG ->
+                Typeface.create("monospace", Typeface.BOLD)
+            else ->
+                Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+}
+
+/**
+ * Кнопка в стиле UI Sol's RNG со скриншота: чёрная/тёмно-серая
+ * полупрозрачная панель, тонкая светлая рамка и уголки-скобки.
+ */
+private class SolButtonDrawable(
+    private val density: Float,
+    private val emphasized: Boolean
+) : Drawable() {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.SQUARE
+    }
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private val clipPath = Path()
+    private var alphaScale = 255
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+
+        val a = alphaScale / 255f
+        val stroke = density * (
+            if (emphasized) 1.7f else 1.3f
+            )
+        val inset = stroke / 2f + density * 0.5f
+
+        rect.set(
+            b.left + inset,
+            b.top + inset,
+            b.right - inset,
+            b.bottom - inset
+        )
+
+        // У кнопок на фото почти прямые углы.
+        val corner = (density * 3f).coerceAtMost(rect.height() / 2f)
+
+        // Чёрная панель: на тёмном фоне почти чёрная, на светлом — серая
+        // из-за полупрозрачности, как и просил пользователь.
+        val topBase = if (emphasized) {
+            Color.rgb(14, 14, 14)
+        } else {
+            Color.rgb(38, 38, 38)
+        }
+        val bottomBase = if (emphasized) {
+            Color.rgb(4, 4, 4)
+        } else {
+            Color.rgb(22, 22, 22)
+        }
+
+        fill.shader = LinearGradient(
+            rect.left,
+            rect.top,
+            rect.left,
+            rect.bottom,
+            intArrayOf(topBase, bottomBase),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        fill.alpha = (
+            (if (emphasized) 236 else 222) * a
+            ).toInt().coerceIn(0, 255)
+
+        clipPath.reset()
+        clipPath.addRoundRect(
+            rect,
+            corner,
+            corner,
+            Path.Direction.CW
+        )
+
+        val save = canvas.save()
+        canvas.clipPath(clipPath)
+        canvas.drawRect(rect, fill)
+
+        // Нейтральный блик сверху и затемнение у нижней кромки.
+        shine.color = Color.argb(
+            (16 * a).toInt(),
+            255,
+            255,
+            255
+        )
+        canvas.drawRect(
+            rect.left,
+            rect.top,
+            rect.right,
+            rect.top + rect.height() * 0.42f,
+            shine
+        )
+
+        shine.color = Color.argb((48 * a).toInt(), 0, 0, 0)
+        canvas.drawRect(
+            rect.left,
+            rect.bottom - rect.height() * 0.18f,
+            rect.right,
+            rect.bottom,
+            shine
+        )
+        canvas.restoreToCount(save)
+
+        // Тонкая полная светлая рамка.
+        border.strokeWidth = stroke
+        border.color = if (emphasized) {
+            Color.argb(245, 255, 255, 255)
+        } else {
+            Color.argb(200, 216, 216, 216)
+        }
+        border.alpha = (border.alpha * a).toInt().coerceIn(0, 255)
+        canvas.drawRoundRect(rect, corner, corner, border)
+
+        // Уголки-скобки, как на ретро-кнопках в игре.
+        val bracketWidth = density * (
+            if (emphasized) 2.6f else 2.1f
+            )
+        val len = (
+            density * (if (emphasized) 13f else 11f)
+            )
+            .coerceAtMost(rect.height() * 0.44f)
+        val l = rect.left
+        val t = rect.top
+        val r = rect.right
+        val btm = rect.bottom
+        val off = bracketWidth / 2f
+
+        border.strokeWidth = bracketWidth
+        border.color = if (emphasized) {
+            Color.WHITE
+        } else {
+            Color.rgb(232, 232, 232)
+        }
+        border.alpha = (255 * a).toInt().coerceIn(0, 255)
+
+        // Верхний левый угол.
+        canvas.drawLine(
+            l + off,
+            t + off,
+            l + len,
+            t + off,
+            border
+        )
+        canvas.drawLine(
+            l + off,
+            t + off,
+            l + off,
+            t + len,
+            border
+        )
+
+        // Верхний правый угол.
+        canvas.drawLine(
+            r - off,
+            t + off,
+            r - len,
+            t + off,
+            border
+        )
+        canvas.drawLine(
+            r - off,
+            t + off,
+            r - off,
+            t + len,
+            border
+        )
+
+        // Нижний левый угол.
+        canvas.drawLine(
+            l + off,
+            btm - off,
+            l + len,
+            btm - off,
+            border
+        )
+        canvas.drawLine(
+            l + off,
+            btm - off,
+            l + off,
+            btm - len,
+            border
+        )
+
+        // Нижний правый угол.
+        canvas.drawLine(
+            r - off,
+            btm - off,
+            r - len,
+            btm - off,
+            border
+        )
+        canvas.drawLine(
+            r - off,
+            btm - off,
+            r - off,
+            btm - len,
+            border
+        )
+
+        // Маленькие тёмные пропилы на длинных сторонах рамки.
+        if (r - l > density * 92f) {
+            val midX = (l + r) / 2f
+            val cut = density * 2.4f
+            shine.color = Color.argb(
+                (240 * a).toInt(),
+                20,
+                20,
+                20
+            )
+
+            canvas.drawRect(
+                midX - cut,
+                t - stroke,
+                midX + cut,
+                t + stroke,
+                shine
+            )
+            canvas.drawRect(
+                midX - cut,
+                btm - stroke,
+                midX + cut,
+                btm + stroke,
+                shine
+            )
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        alphaScale = alpha.coerceIn(0, 255)
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        fill.colorFilter = colorFilter
+        border.colorFilter = colorFilter
+        shine.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /** Линейные иконки в сетке 24x24, ресурсы не нужны. */
