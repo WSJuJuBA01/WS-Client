@@ -1,5 +1,6 @@
 package com.wsclient
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,13 +20,13 @@ object XrayConfigBuilder {
         "shadowsocks" to "servers"
     )
 
-    fun build(profile: ServerProfile): String {
+    fun build(context: Context, profile: ServerProfile): String {
         val stored = JSONObject(profile.config.toString())
 
         return if (isCompleteXrayConfig(stored)) {
-            buildCompleteConfig(stored)
+            buildCompleteConfig(context, stored)
         } else {
-            buildSingleOutboundConfig(stored)
+            buildSingleOutboundConfig(context, stored)
         }
     }
 
@@ -35,7 +36,10 @@ object XrayConfigBuilder {
      * mux, sockopt and observatory configuration. Only the local TUN inbound
      * and a final TUN fallback routing rule are injected.
      */
-    private fun buildCompleteConfig(source: JSONObject): String {
+    private fun buildCompleteConfig(
+        context: Context,
+        source: JSONObject
+    ): String {
         val config = JSONObject(source.toString())
 
         // These are subscription/client metadata, not Xray runtime fields.
@@ -57,7 +61,7 @@ object XrayConfigBuilder {
             "В полном Xray-конфиге нет поддерживаемого proxy outbound"
         }
 
-        ensureDirectOutbound(outbounds)
+        val directTag = ensureDirectOutbound(outbounds)
 
         // Preserve local SOCKS/HTTP inbounds from the original JSON.
         // Replace only an old tun inbound, if one is already present.
@@ -78,13 +82,27 @@ object XrayConfigBuilder {
             inbounds.put(JSONObject(inbound.toString()))
         }
 
-        inbounds.put(createTunInbound())
+        inbounds.put(createTunInbound(AppSettings.mtu(context)))
         config.put("inbounds", inbounds)
 
         val routing = config.optJSONObject("routing")
             ?: JSONObject().put("domainStrategy", "AsIs")
 
-        val rules = routing.optJSONArray("rules") ?: JSONArray()
+        val strategySetting = AppSettings.domainStrategy(context)
+        if (strategySetting != AppSettings.STRATEGY_AUTO) {
+            routing.put("domainStrategy", strategySetting)
+        }
+
+        val originalRules = routing.optJSONArray("rules") ?: JSONArray()
+        val rules = JSONArray()
+
+        if (AppSettings.bypassLan(context)) {
+            rules.put(privateLanRule(directTag))
+        }
+
+        for (index in 0 until originalRules.length()) {
+            rules.put(originalRules.opt(index))
+        }
 
         val alreadyHasTunRule = (0 until rules.length()).any { index ->
             val rule = rules.optJSONObject(index)
@@ -128,6 +146,8 @@ object XrayConfigBuilder {
         routing.put("rules", rules)
         config.put("routing", routing)
 
+        applyMux(context, config)
+
         ensureStatsAndPolicy(config)
 
         return config.toString()
@@ -135,6 +155,7 @@ object XrayConfigBuilder {
 
     /** Existing simple single-outbound profiles keep their original behavior. */
     private fun buildSingleOutboundConfig(
+        context: Context,
         outboundSource: JSONObject
     ): String {
         val outbound = JSONObject(outboundSource.toString())
@@ -149,7 +170,7 @@ object XrayConfigBuilder {
 
         config.put(
             "inbounds",
-            JSONArray().put(createTunInbound())
+            JSONArray().put(createTunInbound(AppSettings.mtu(context)))
         )
 
         config.put(
@@ -164,32 +185,96 @@ object XrayConfigBuilder {
                 )
         )
 
+        val rules = JSONArray()
+
+        if (AppSettings.bypassLan(context)) {
+            rules.put(privateLanRule("direct"))
+        }
+
+        rules.put(
+            JSONObject().apply {
+                put("type", "field")
+
+                put(
+                    "inboundTag",
+                    JSONArray().put(TUN_TAG)
+                )
+
+                put("outboundTag", "proxy")
+            }
+        )
+
         config.put(
             "routing",
             JSONObject().apply {
-                put("domainStrategy", "AsIs")
-
                 put(
-                    "rules",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("type", "field")
-
-                            put(
-                                "inboundTag",
-                                JSONArray().put(TUN_TAG)
-                            )
-
-                            put("outboundTag", "proxy")
-                        }
-                    )
+                    "domainStrategy",
+                    resolvedDomainStrategy(context, "AsIs")
                 )
+
+                put("rules", rules)
             }
         )
+
+        applyMux(context, config)
 
         ensureStatsAndPolicy(config)
 
         return config.toString()
+    }
+
+    private fun resolvedDomainStrategy(
+        context: Context,
+        fallback: String
+    ): String {
+        val setting = AppSettings.domainStrategy(context)
+        return if (setting == AppSettings.STRATEGY_AUTO) fallback else setting
+    }
+
+    private fun privateLanRule(directTag: String): JSONObject =
+        JSONObject().apply {
+            put("type", "field")
+            put(
+                "ip",
+                JSONArray().apply {
+                    put("10.0.0.0/8")
+                    put("172.16.0.0/12")
+                    put("192.168.0.0/16")
+                    put("127.0.0.0/8")
+                    put("169.254.0.0/16")
+                    put("::1/128")
+                    put("fc00::/7")
+                    put("fe80::/10")
+                }
+            )
+            put("outboundTag", directTag)
+        }
+
+    private fun applyMux(
+        context: Context,
+        config: JSONObject
+    ) {
+        if (!AppSettings.muxEnabled(context)) return
+
+        val outbounds = config.optJSONArray("outbounds") ?: return
+        val concurrency = AppSettings.muxConcurrency(context)
+
+        for (index in 0 until outbounds.length()) {
+            val outbound = outbounds.optJSONObject(index) ?: continue
+            val protocol = outbound.optString("protocol")
+                .lowercase()
+                .trim()
+
+            if (protocol !in MUX_PROTOCOLS) continue
+
+            val target = outbound.optJSONObject("mux")?.let {
+                JSONObject(it.toString())
+            } ?: JSONObject()
+
+            target.put("enabled", true)
+            target.put("concurrency", concurrency)
+            outbound.put("mux", target)
+        }
     }
 
     /**
@@ -312,23 +397,31 @@ object XrayConfigBuilder {
 
     private fun ensureDirectOutbound(
         outbounds: JSONArray
-    ) {
-        val hasFreedom = (0 until outbounds.length()).any { index ->
-            outbounds.optJSONObject(index)
-                ?.optString("protocol") == "freedom"
+    ): String {
+        for (index in 0 until outbounds.length()) {
+            val outbound = outbounds.optJSONObject(index) ?: continue
+
+            if (outbound.optString("protocol").equals("freedom", true)) {
+                val existingTag = outbound.optString("tag").trim()
+
+                if (existingTag.isNotEmpty()) return existingTag
+
+                outbound.put("tag", "direct")
+                return "direct"
+            }
         }
 
-        if (!hasFreedom) {
-            outbounds.put(
-                JSONObject().apply {
-                    put("tag", "direct")
-                    put("protocol", "freedom")
-                }
-            )
-        }
+        outbounds.put(
+            JSONObject().apply {
+                put("tag", "direct")
+                put("protocol", "freedom")
+            }
+        )
+
+        return "direct"
     }
 
-    private fun createTunInbound(): JSONObject =
+    private fun createTunInbound(mtu: Int): JSONObject =
         JSONObject().apply {
             put("tag", TUN_TAG)
             put("protocol", "tun")
@@ -337,7 +430,7 @@ object XrayConfigBuilder {
                 "settings",
                 JSONObject().apply {
                     put("name", "ws-tun")
-                    put("MTU", TUN_MTU)
+                    put("MTU", mtu)
                     put("userLevel", 0)
                 }
             )
@@ -387,5 +480,13 @@ object XrayConfigBuilder {
     }
 
     private const val TUN_TAG = "tun-in"
-    private const val TUN_MTU = 1500
+
+    private val MUX_PROTOCOLS = setOf(
+        "vless",
+        "vmess",
+        "trojan",
+        "shadowsocks",
+        "socks",
+        "http"
+    )
 }
