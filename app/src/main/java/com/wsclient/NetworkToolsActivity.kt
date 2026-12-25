@@ -2,8 +2,6 @@ package com.wsclient
 
 import android.app.Activity
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -48,6 +46,9 @@ class NetworkToolsActivity : Activity() {
     private val palette: Customization.Palette
         get() = Customization.palette(this)
 
+    private val buttonStyle: AppButtonStyle
+        get() = Customization.buttonStyle(this)
+
     private val pastel: Boolean
         get() = palette.isLight
 
@@ -82,13 +83,14 @@ class NetworkToolsActivity : Activity() {
         val title = TextView(this).apply {
             text = "Инструменты"
             textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Ui.typefaceFor(buttonStyle, true)
             setTextColor(primaryTextColor)
         }
 
         val description = TextView(this).apply {
             text = "Проверка серверов и идентификация HTTP-клиента"
             textSize = 12f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(mutedColor())
             setPadding(0, dp(5), 0, dp(20))
         }
@@ -222,6 +224,7 @@ class NetworkToolsActivity : Activity() {
                     "Эти параметры применяются к HTTP-запросам подписки. " +
                     "Они не меняют реальные параметры Android."
             textSize = 11f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(mutedColor())
             setPadding(0, dp(10), 0, dp(12))
         }
@@ -247,6 +250,7 @@ class NetworkToolsActivity : Activity() {
                 "Проверка выполняется через Xray и выбранный сервер. " +
                     "Это HTTP GET, не ICMP и не простой TCP connect."
             textSize = 12f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(mutedColor())
             setPadding(0, 0, 0, dp(12))
         }
@@ -265,11 +269,16 @@ class NetworkToolsActivity : Activity() {
                         ServerLatency.DEFAULT_TEST_URL
                     )
             )
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(primaryTextColor)
             setHintTextColor(mutedColor())
-            background = rounded(
-                palette.surface,
-                dp(12)
+            background = Ui.fieldBackground(
+                this@NetworkToolsActivity,
+                buttonStyle,
+                palette,
+                accentColor(),
+                12f,
+                palette.surface
             )
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
@@ -305,6 +314,7 @@ class NetworkToolsActivity : Activity() {
             val empty = TextView(this).apply {
                 text = "Нет импортированных серверов"
                 textSize = 13f
+                typeface = Ui.typefaceFor(buttonStyle, false)
                 setTextColor(mutedColor())
                 gravity = Gravity.CENTER
                 setPadding(0, dp(20), 0, dp(20))
@@ -327,22 +337,28 @@ class NetworkToolsActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(
+            background = Ui.themeShape(
+                this@NetworkToolsActivity,
+                buttonStyle,
+                palette,
+                accentColor(),
+                14f,
                 palette.surface,
-                dp(14)
+                border = true
             )
         }
 
         val name = TextView(this).apply {
             text = profile.name
             textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Ui.typefaceFor(buttonStyle, true)
             setTextColor(primaryTextColor)
         }
 
         val address = TextView(this).apply {
             text = "${profile.protocol} • ${profile.address}:${profile.port}"
             textSize = 11f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(mutedColor())
             setPadding(0, dp(4), 0, dp(8))
         }
@@ -350,6 +366,7 @@ class NetworkToolsActivity : Activity() {
         val result = TextView(this).apply {
             text = "HTTP GET: не проверен"
             textSize = 12f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(mutedColor())
             setPadding(0, 0, 0, dp(8))
         }
@@ -619,11 +636,16 @@ class NetworkToolsActivity : Activity() {
             }
 
             textSize = 13f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(primaryTextColor)
             setHintTextColor(mutedColor())
-            background = rounded(
-                palette.surface,
-                dp(12)
+            background = Ui.fieldBackground(
+                this@NetworkToolsActivity,
+                buttonStyle,
+                palette,
+                accentColor(),
+                12f,
+                palette.surface
             )
             setPadding(dp(12), dp(11), dp(12), dp(11))
         }
@@ -644,7 +666,7 @@ class NetworkToolsActivity : Activity() {
         return TextView(this).apply {
             this.text = text
             textSize = 11f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Ui.typefaceFor(buttonStyle, true)
             setTextColor(mutedColor())
             setPadding(0, dp(10), 0, dp(6))
         }
@@ -655,7 +677,7 @@ class NetworkToolsActivity : Activity() {
             this.text = text
             textSize = 11f
             letterSpacing = 1.2f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Ui.typefaceFor(buttonStyle, true)
             setTextColor(mutedColor())
             setPadding(0, 0, 0, dp(10))
         }
@@ -664,11 +686,15 @@ class NetworkToolsActivity : Activity() {
     private fun selector(): TextView {
         return TextView(this).apply {
             textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Ui.typefaceFor(buttonStyle, true)
             setTextColor(primaryTextColor)
-            background = rounded(
-                palette.surface,
-                dp(12)
+            background = Ui.fieldBackground(
+                this@NetworkToolsActivity,
+                buttonStyle,
+                palette,
+                accentColor(),
+                12f,
+                palette.surface
             )
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
@@ -719,9 +745,14 @@ class NetworkToolsActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(15), dp(15), dp(15), dp(15))
-            background = rounded(
-                palette.surface,
-                dp(18)
+            background = Ui.themeShape(
+                this@NetworkToolsActivity,
+                buttonStyle,
+                palette,
+                accentColor(),
+                18f,
+                Ui.withAlpha(palette.surface, Customization.cardAlpha(this@NetworkToolsActivity)),
+                border = true
             )
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -736,16 +767,6 @@ class NetworkToolsActivity : Activity() {
                 1,
                 dp(height)
             )
-        }
-    }
-
-    private fun rounded(
-        color: Int,
-        radius: Int
-    ): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = radius.toFloat()
         }
     }
 
