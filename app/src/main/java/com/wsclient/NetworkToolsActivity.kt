@@ -70,8 +70,8 @@ class NetworkToolsActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(28))
-            setBackgroundColor(backgroundColor)
         }
+        Ui.applyThemeBackground(root, palette)
         Customization.applyWallpaper(this, root)
 
         val scroll = ScrollView(this).apply {
@@ -678,13 +678,33 @@ class NetworkToolsActivity : Activity() {
         text: String,
         action: (TextView) -> Unit
     ): TextView {
+        val style = Customization.buttonStyle(this)
+        val tint = accentColor()
+        val p = palette
+
         return TextView(this).apply {
             this.text = text
             textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Ui.buttonTypeface(style)
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = rounded(accentColor(), dp(12))
+            setTextColor(
+                Ui.buttonContentColor(
+                    style,
+                    p,
+                    tint,
+                    true,
+                    Color.WHITE
+                )
+            )
+            background = Ui.buttonBackground(
+                this@NetworkToolsActivity,
+                style,
+                p,
+                tint,
+                12f,
+                true,
+                tint
+            )
             setPadding(dp(12), dp(14), dp(12), dp(14))
             isClickable = true
             isFocusable = true
