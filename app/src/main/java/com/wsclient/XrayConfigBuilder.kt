@@ -13,15 +13,10 @@ object XrayConfigBuilder {
         "shadowsocks"
     )
 
-    private val serverArrayNames = mapOf(
-        "vless" to "vnext",
-        "vmess" to "vnext",
-        "trojan" to "servers",
-        "shadowsocks" to "servers"
-    )
-
     fun build(context: Context, profile: ServerProfile): String {
-        val stored = JSONObject(profile.config.toString())
+        val stored = XraySchema.normalizeConfig(
+            JSONObject(profile.config.toString())
+        )
 
         return if (isCompleteXrayConfig(stored)) {
             buildCompleteConfig(context, stored)
@@ -267,13 +262,31 @@ object XrayConfigBuilder {
 
             if (protocol !in MUX_PROTOCOLS) continue
 
-            val target = outbound.optJSONObject("mux")?.let {
+            outbound.remove("mux")
+
+            val settings = outbound.optJSONObject("settings")
+                ?: JSONObject().also {
+                    outbound.put("settings", it)
+                }
+
+            val target = settings.optJSONObject("multiplex")?.let {
                 JSONObject(it.toString())
             } ?: JSONObject()
 
-            target.put("enabled", true)
-            target.put("concurrency", concurrency)
-            outbound.put("mux", target)
+            target.put("maxInnerConns", concurrency)
+            target.remove("enabled")
+            target.remove("concurrency")
+            target.remove("xudpConcurrency")
+
+            if (!target.has("xudpMaxInnerConns")) {
+                target.put("xudpMaxInnerConns", 0)
+            }
+
+            if (target.optString("xudpProxyUDP443").isBlank()) {
+                target.put("xudpProxyUDP443", "reject")
+            }
+
+            settings.put("multiplex", target)
         }
     }
 
@@ -283,7 +296,9 @@ object XrayConfigBuilder {
      * inbound/routing/balancer config as if it were a single outbound.
      */
     fun buildForPing(profile: ServerProfile): String {
-        val stored = JSONObject(profile.config.toString())
+        val stored = XraySchema.normalizeConfig(
+            JSONObject(profile.config.toString())
+        )
 
         val outbounds = stored.optJSONArray("outbounds")
 
@@ -351,19 +366,7 @@ object XrayConfigBuilder {
             val settings = outbound.optJSONObject("settings")
                 ?: return@firstOrNull false
 
-            val arrayName = serverArrayNames[protocol]
-                ?: return@firstOrNull false
-
-            val servers = settings.optJSONArray(arrayName)
-                ?: return@firstOrNull false
-
-            (0 until servers.length()).any { index ->
-                val server = servers.optJSONObject(index)
-                    ?: return@any false
-
-                server.optString("address").isNotBlank() &&
-                    server.optInt("port", -1) in 1..65535
-            }
+            XraySchema.firstEndpoint(protocol, settings) != null
         }
     }
 
@@ -483,10 +486,6 @@ object XrayConfigBuilder {
 
     private val MUX_PROTOCOLS = setOf(
         "vless",
-        "vmess",
-        "trojan",
-        "shadowsocks",
-        "socks",
-        "http"
+        "vmess"
     )
 }
