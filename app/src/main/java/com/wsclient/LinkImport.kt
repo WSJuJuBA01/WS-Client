@@ -88,7 +88,7 @@ object LinkListParser {
     private fun isLink(line: String): Boolean =
         schemes.any { line.startsWith(it, ignoreCase = true) }
 
-    private fun decodeBase64OrNull(value: String): String? =
+    fun decodeBase64OrNull(value: String): String? =
         runCatching {
             val clean = value
                 .filterNot { it.isWhitespace() }
