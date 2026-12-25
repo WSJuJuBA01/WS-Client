@@ -38,24 +38,53 @@ object XrayJsonSubscriptionParser {
             "JSON подписки пустой"
         }
 
-        val configs = when {
+        val configs = mutableListOf<JSONObject>()
+        val linkSources = mutableListOf<String>()
+
+        when {
             text.startsWith("[") -> {
                 val array = JSONArray(text)
-                (0 until array.length()).mapNotNull {
-                    array.optJSONObject(it)
+
+                for (index in 0 until array.length()) {
+                    when (val item = array.opt(index)) {
+                        is JSONObject -> configs += item
+                        is String -> if (item.isNotBlank()) linkSources += item
+                    }
                 }
             }
 
-            text.startsWith("{") -> listOf(JSONObject(text))
+            text.startsWith("{") -> {
+                val root = JSONObject(text)
+                val links = root.optJSONArray("links")
+                    ?: root.optJSONArray("configs")
+
+                if (
+                    root.optJSONArray("outbounds") == null &&
+                    !root.has("protocol") &&
+                    links != null
+                ) {
+                    for (index in 0 until links.length()) {
+                        when (val item = links.opt(index)) {
+                            is JSONObject -> configs += item
+                            is String ->
+                                if (item.isNotBlank()) {
+                                    linkSources += item
+                                }
+                        }
+                    }
+                } else {
+                    configs += root
+                }
+            }
 
             else -> error("Ожидался JSON-объект или JSON-массив")
         }
 
-        require(configs.isNotEmpty()) {
+        require(configs.isNotEmpty() || linkSources.isNotEmpty()) {
             "В JSON не найдено ни одного конфигурационного объекта"
         }
 
-        val result = mutableListOf<ServerProfile>()
+        val profilesOut = mutableListOf<ServerProfile>()
         val errors = mutableListOf<String>()
 
         configs.forEachIndexed { configIndex, root ->
@@ -68,7 +97,7 @@ object XrayJsonSubscriptionParser {
                     configIndex = configIndex,
                     outboundIndex = 0,
                     errors = errors,
-                    destination = result
+                    destination = profilesOut
                 )
                 return@forEachIndexed
             }
@@ -78,7 +107,7 @@ object XrayJsonSubscriptionParser {
                     root = root,
                     configIndex = configIndex,
                     errors = errors
-                )?.let(result::add)
+                )?.let(profilesOut::add)
 
                 return@forEachIndexed
             }
@@ -95,12 +124,26 @@ object XrayJsonSubscriptionParser {
                     configIndex = configIndex,
                     outboundIndex = outboundIndex,
                     errors = errors,
-                    destination = result
+                    destination = profilesOut
                 )
             }
         }
 
-        val unique = result.distinctBy { profile ->
+        // Some subscriptions wrap plaintext links into a JSON string/array.
+        linkSources.forEach { sourceLink ->
+            val linkResult = runCatching {
+                LinkListParser.parse(sourceLink)
+            }
+
+            linkResult.onSuccess { parsed ->
+                profilesOut += parsed.profiles
+                errors += parsed.errors
+            }.onFailure { error ->
+                errors += error.message ?: "Ошибка разбора ссылки"
+            }
+        }
+
+        val unique = profilesOut.distinctBy { profile ->
             listOf(
                 profile.protocol.lowercase(),
                 profile.address.lowercase(),
@@ -114,7 +157,7 @@ object XrayJsonSubscriptionParser {
 
             error(
                 buildString {
-                    append("В JSON не найдено поддерживаемых серверов.")
+                    append("В подписке не найдено поддерживаемых серверов.")
 
                     if (details.isNotBlank()) {
                         append("\n")
