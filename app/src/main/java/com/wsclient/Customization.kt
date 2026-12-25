@@ -86,7 +86,7 @@ object Customization {
                 Color.rgb(226, 226, 226),
                 Color.rgb(18, 18, 18),
                 Color.rgb(82, 82, 82),
-                Color.rgb(255, 200, 55),
+                Color.rgb(166, 108, 0),
                 true
             ),
             defaultDark = true
