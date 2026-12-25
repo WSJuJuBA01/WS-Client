@@ -59,9 +59,9 @@ class VPNService : VpnService() {
 
             val builder = Builder()
                 .setSession("WS Client")
-                .setMtu(1500)
+                .setMtu(AppSettings.mtu(this))
                 .addAddress("10.0.0.2", 30)
-                .addDnsServer("1.1.1.1")
+                .addDnsServer(AppSettings.dnsServer(this))
                 .addRoute("0.0.0.0", 0)
 
             val packages = prefs.getStringSet(
@@ -101,7 +101,7 @@ class VPNService : VpnService() {
             tun = descriptor
 
             XrayManager.start(
-                XrayConfigBuilder.build(profile),
+                XrayConfigBuilder.build(this, profile),
                 descriptor.fd
             )
 
