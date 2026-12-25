@@ -80,8 +80,18 @@ object Ui {
     fun pressable(v: View) {
         v.setOnTouchListener { view, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> view.alpha = 0.72f
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.alpha = 1f
+                MotionEvent.ACTION_DOWN -> {
+                    view.alpha =
+                        if (AppSettings.animationsEnabled(view.context)) 0.72f else 1f
+                    if (AppSettings.hapticFeedback(view.context)) {
+                        view.performHapticFeedback(
+                            android.view.HapticFeedbackConstants.KEYBOARD_TAP
+                        )
+                    }
+                }
+
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> view.alpha = 1f
             }
             false
         }
@@ -270,7 +280,7 @@ class GlyphView(context: Context, private val glyph: Glyph, private var color: I
     }
 }
 
-/** Круглая кнопка питания; при подключении вокруг вращается дуга. */
+/** Круглая кнопка питания; при подключении вокруг вращается светящаяся дуга. */
 class PowerButtonView(context: Context) : View(context) {
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -278,7 +288,8 @@ class PowerButtonView(context: Context) : View(context) {
     private var ringColor = Color.WHITE
     private var fillColor = Color.TRANSPARENT
     private var spinning = false
-    private var spin = 0f
+    private var requestedSpinning = false
+    private var phase = 0f
     private var anim: ValueAnimator? = null
 
     init {
@@ -290,29 +301,43 @@ class PowerButtonView(context: Context) : View(context) {
     fun update(ring: Int, fill: Int, spinning: Boolean) {
         ringColor = ring
         fillColor = fill
-        this.spinning = spinning
-        if (spinning) startSpin() else stopSpin()
+        requestedSpinning = spinning
+        this.spinning = spinning && AppSettings.animationsEnabled(context)
+        if (this.spinning) startSpin() else stopSpin()
         invalidate()
     }
 
     private fun startSpin() {
         if (anim != null) return
-        anim = ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = 1100
+        anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1150
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
-            addUpdateListener { spin = it.animatedValue as Float; invalidate() }
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
             start()
         }
     }
 
-    private fun stopSpin() { anim?.cancel(); anim = null }
+    private fun stopSpin() {
+        anim?.cancel()
+        anim = null
+        phase = 0f
+    }
 
-    override fun onDetachedFromWindow() { stopSpin(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        stopSpin()
+        super.onDetachedFromWindow()
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (spinning) startSpin()
+        if (requestedSpinning && AppSettings.animationsEnabled(context)) {
+            spinning = true
+            startSpin()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -325,14 +350,39 @@ class PowerButtonView(context: Context) : View(context) {
         fill.color = fillColor
         canvas.drawCircle(cx, cy, r, fill)
 
+        ring.style = Paint.Style.STROKE
         ring.strokeWidth = stroke
         ring.strokeCap = Paint.Cap.ROUND
         ring.color = ringColor
+        ring.alpha = 255
+
         if (spinning) {
-            ring.alpha = 70
+            // Мягкое пульсирующее кольцо + яркая вращающаяся дуга.
+            val pulse = 0.5f + 0.5f * sin(phase * Math.PI * 2.0).toFloat()
+            ring.alpha = (55 + 95 * pulse).toInt().coerceIn(0, 255)
+            ring.strokeWidth = stroke * (0.85f + 0.25f * pulse)
             canvas.drawCircle(cx, cy, r, ring)
+
             ring.alpha = 255
-            canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), spin, 100f, false, ring)
+            ring.strokeWidth = stroke
+            val start = phase * 360f - 90f
+            val sweep = 230f
+            canvas.drawArc(
+                RectF(cx - r, cy - r, cx + r, cy + r),
+                start,
+                sweep,
+                false,
+                ring
+            )
+
+            val head = Math.toRadians((start + sweep).toDouble())
+            fill.color = ringColor
+            canvas.drawCircle(
+                cx + r * cos(head).toFloat(),
+                cy + r * sin(head).toFloat(),
+                stroke * 0.62f,
+                fill
+            )
         } else {
             canvas.drawCircle(cx, cy, r, ring)
         }
