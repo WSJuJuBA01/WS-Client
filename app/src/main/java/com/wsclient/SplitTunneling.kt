@@ -58,6 +58,9 @@ class SplitTunnelingActivity : Activity() {
     private val palette
         get() = Customization.palette(this)
 
+    private val buttonStyle
+        get() = Customization.buttonStyle(this)
+
     private val prefs
         get() = getSharedPreferences("ws_settings", MODE_PRIVATE)
 
@@ -88,9 +91,9 @@ class SplitTunnelingActivity : Activity() {
                 dp(18),
                 dp(16)
             )
-            setBackgroundColor(palette.background)
         }
 
+        Ui.applyThemeBackground(root, palette)
         Customization.applyWallpaper(this, root)
 
         root.addView(
@@ -182,15 +185,30 @@ class SplitTunnelingActivity : Activity() {
             )
         )
 
+        val saveTint = Customization.accent(this)
+        val saveStyle = buttonStyle
         val save = TextView(this).apply {
             text = "СОХРАНИТЬ"
             gravity = Gravity.CENTER
             textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(android.graphics.Color.WHITE)
-            background = rounded(
-                Customization.accent(this@SplitTunnelingActivity),
-                14
+            typeface = Ui.buttonTypeface(saveStyle)
+            setTextColor(
+                Ui.buttonContentColor(
+                    saveStyle,
+                    palette,
+                    saveTint,
+                    true,
+                    android.graphics.Color.WHITE
+                )
+            )
+            background = Ui.buttonBackground(
+                this@SplitTunnelingActivity,
+                saveStyle,
+                palette,
+                saveTint,
+                14f,
+                true,
+                saveTint
             )
             setPadding(0, dp(16), 0, dp(16))
 
