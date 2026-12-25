@@ -10,7 +10,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -46,21 +45,6 @@ private fun Context.px(value: Int): Int =
 
 private fun Context.pxf(value: Float): Float =
     value * resources.displayMetrics.density
-
-private fun mediumFont(): Typeface =
-    Typeface.create("sans-serif-medium", Typeface.NORMAL)
-
-private fun roundFill(
-    color: Int,
-    radius: Float,
-    strokeColor: Int = 0,
-    strokeWidth: Int = 0
-): GradientDrawable =
-    GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = radius
-        if (strokeWidth > 0) setStroke(strokeWidth, strokeColor)
-    }
 
 private fun findEdit(v: View?): EditText? {
     if (v is EditText) return v
@@ -160,20 +144,42 @@ object AppToast {
         show(activity, message)
     }
 
-    fun show(activity: Activity, message: CharSequence, long: Boolean = false) {
+    fun show(
+        activity: Activity,
+        message: CharSequence,
+        long: Boolean = false,
+        paletteOverride: Customization.Palette? = null,
+        accentOverride: Int? = null,
+        styleOverride: AppButtonStyle? = null
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
 
         val host = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
 
         removeNow()
 
-        val p = Customization.palette(activity)
+        val p = paletteOverride ?: Customization.palette(activity)
+        val accent = accentOverride ?: Customization.accent(activity)
+        val style = styleOverride ?: Customization.buttonStyle(activity)
+        val toastFill = Ui.mix(p.surface, p.foreground, 0.12f)
 
         val bar = TextView(activity).apply {
             text = message
             textSize = 13.5f
-            setTextColor(p.foreground)
-            typeface = mediumFont()
+            setTextColor(
+                if (style == AppButtonStyle.SOL_RNG) {
+                    Ui.contrastColor(toastFill)
+                } else {
+                    Ui.buttonContentColor(
+                        style,
+                        p,
+                        accent,
+                        false,
+                        p.foreground
+                    )
+                }
+            )
+            typeface = Ui.typefaceFor(style, true)
             maxLines = 4
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
@@ -183,11 +189,14 @@ object AppToast {
                 activity.px(18),
                 activity.px(13)
             )
-            background = roundFill(
-                Ui.mix(p.surface, p.foreground, 0.12f),
-                activity.pxf(18f),
-                Ui.withAlpha(p.foreground, 16),
-                activity.px(1)
+            background = Ui.themeShape(
+                activity,
+                style,
+                p,
+                accent,
+                18f,
+                toastFill,
+                border = true
             )
             elevation = activity.pxf(10f)
             isClickable = true
@@ -283,7 +292,12 @@ class AppDialog private constructor(private val dialog: Dialog) {
     )
 
     /** API повторяет AlertDialog.Builder, поэтому старый код меняется минимально. */
-    class Builder(private val context: Context) {
+    class Builder(
+        private val context: Context,
+        private val paletteOverride: Customization.Palette? = null,
+        private val accentOverride: Int? = null,
+        private val styleOverride: AppButtonStyle? = null
+    ) {
         private var title: CharSequence? = null
         private var message: CharSequence? = null
         private var view: View? = null
@@ -355,9 +369,9 @@ class AppDialog private constructor(private val dialog: Dialog) {
 
         fun show(): AppDialog {
             val ctx = context
-            val p = Customization.palette(ctx)
-            val accent = Customization.accent(ctx)
-            val style = Customization.buttonStyle(ctx)
+            val p = paletteOverride ?: Customization.palette(ctx)
+            val accent = accentOverride ?: Customization.accent(ctx)
+            val style = styleOverride ?: Customization.buttonStyle(ctx)
             val active = if (p.isLight) accent else Ui.mix(accent, Color.WHITE, 0.3f)
             val inner = Ui.mix(p.surface, p.foreground, 0.08f)
 
@@ -368,11 +382,14 @@ class AppDialog private constructor(private val dialog: Dialog) {
 
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundFill(
+                background = Ui.themeShape(
+                    ctx,
+                    style,
+                    p,
+                    accent,
+                    26f,
                     p.surface,
-                    ctx.pxf(26f),
-                    Ui.withAlpha(p.foreground, 14),
-                    ctx.px(1)
+                    border = true
                 )
                 isClickable = true
             }
@@ -383,7 +400,7 @@ class AppDialog private constructor(private val dialog: Dialog) {
                         text = t
                         textSize = 19f
                         setTextColor(p.foreground)
-                        typeface = mediumFont()
+                        typeface = Ui.typefaceFor(style, true)
                         setPadding(ctx.px(22), ctx.px(22), ctx.px(22), ctx.px(4))
                     }
                 )
@@ -399,6 +416,7 @@ class AppDialog private constructor(private val dialog: Dialog) {
                         text = m
                         textSize = 14f
                         setTextColor(Ui.mix(p.foreground, p.muted, 0.4f))
+                        typeface = Ui.typefaceFor(style, false)
                         setLineSpacing(0f, 1.1f)
                         setPadding(ctx.px(22), ctx.px(6), ctx.px(22), ctx.px(6))
                     }
@@ -445,9 +463,19 @@ class AppDialog private constructor(private val dialog: Dialog) {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(ctx.px(14), ctx.px(14), ctx.px(14), ctx.px(14))
-                        background = roundFill(
-                            if (selected) Ui.withAlpha(accent, 20) else inner,
-                            ctx.pxf(15f)
+                        background = Ui.themeShape(
+                            ctx,
+                            style,
+                            p,
+                            accent,
+                            15f,
+                            if (selected) {
+                                Ui.mix(p.surface, accent, 0.18f)
+                            } else {
+                                inner
+                            },
+                            border = true,
+                            selected = selected
                         )
                         isClickable = true
                         isFocusable = true
@@ -469,7 +497,7 @@ class AppDialog private constructor(private val dialog: Dialog) {
                             text = item.label
                             textSize = 15f
                             setTextColor(textColor)
-                            typeface = mediumFont()
+                            typeface = Ui.typefaceFor(style, true)
                         },
                         LinearLayout.LayoutParams(
                             0,
@@ -656,6 +684,7 @@ class AppDialog private constructor(private val dialog: Dialog) {
 class AppSwitch(context: Context) : View(context) {
     private val p = Customization.palette(context)
     private val accent = Customization.accent(context)
+    private val style = Customization.buttonStyle(context)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -717,15 +746,83 @@ class AppSwitch(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         val d = resources.displayMetrics.density
-
-        val off = Ui.mix(p.surface, p.foreground, 0.2f)
-        trackPaint.color = Ui.mix(off, accent, fraction)
-        canvas.drawRoundRect(RectF(0f, 0f, w, h), h / 2f, h / 2f, trackPaint)
-
-        val r = h / 2f - 3f * d
+        val track = RectF(0f, 0f, w, h)
         val x = (h / 2f) + (w - h) * fraction
 
-        thumbPaint.color = Ui.mix(Ui.mix(p.muted, Color.WHITE, 0.55f), Color.WHITE, fraction)
+        if (style == AppButtonStyle.SOL_RNG) {
+            val stroke = 1.5f * d
+            val r = RectF(
+                stroke / 2f,
+                stroke / 2f,
+                w - stroke / 2f,
+                h - stroke / 2f
+            )
+
+            trackPaint.style = Paint.Style.FILL
+            trackPaint.color = Ui.mix(
+                Color.rgb(30, 30, 30),
+                accent,
+                0.22f * fraction
+            )
+            canvas.drawRect(r, trackPaint)
+
+            trackPaint.style = Paint.Style.STROKE
+            trackPaint.strokeWidth = stroke
+            trackPaint.color = Ui.mix(
+                Color.rgb(205, 205, 205),
+                accent,
+                0.55f * fraction
+            )
+            canvas.drawRect(r, trackPaint)
+
+            val pad = 4f * d
+            val size = h - pad * 2f
+            val kx = pad + (w - pad * 2f - size) * fraction
+            thumbPaint.color = Ui.mix(
+                Color.rgb(190, 190, 190),
+                Color.WHITE,
+                fraction
+            )
+            canvas.drawRect(kx, pad, kx + size, h - pad, thumbPaint)
+            return
+        }
+
+        trackPaint.style = Paint.Style.FILL
+
+        if (style == AppButtonStyle.NEON) {
+            trackPaint.color = Ui.mix(
+                Ui.mix(p.background, Color.BLACK, 0.45f),
+                accent,
+                0.55f * fraction
+            )
+            canvas.drawRoundRect(track, h / 2f, h / 2f, trackPaint)
+
+            trackPaint.style = Paint.Style.STROKE
+            trackPaint.strokeWidth = 1.5f * d
+            trackPaint.color = Ui.withAlpha(accent, 85 + (140 * fraction).toInt())
+            canvas.drawRoundRect(track, h / 2f, h / 2f, trackPaint)
+            trackPaint.style = Paint.Style.FILL
+        } else if (style == AppButtonStyle.GLASS) {
+            trackPaint.color = Ui.withAlpha(p.surface, 70 + (40 * fraction).toInt())
+            canvas.drawRoundRect(track, h / 2f, h / 2f, trackPaint)
+
+            trackPaint.style = Paint.Style.STROKE
+            trackPaint.strokeWidth = 1.2f * d
+            trackPaint.color = Ui.withAlpha(p.foreground, 55)
+            canvas.drawRoundRect(track, h / 2f, h / 2f, trackPaint)
+            trackPaint.style = Paint.Style.FILL
+        } else {
+            val off = Ui.mix(p.surface, p.foreground, 0.2f)
+            trackPaint.color = Ui.mix(off, accent, fraction)
+            canvas.drawRoundRect(track, h / 2f, h / 2f, trackPaint)
+        }
+
+        val r = h / 2f - 3f * d
+        thumbPaint.color = Ui.mix(
+            Ui.mix(p.muted, Color.WHITE, 0.55f),
+            Color.WHITE,
+            fraction
+        )
         canvas.drawCircle(x, h / 2f, r, thumbPaint)
     }
 }
@@ -742,6 +839,7 @@ class AppCheckBox(
 
     private val p = Customization.palette(context)
     private val accent = Customization.accent(context)
+    private val style = Customization.buttonStyle(context)
 
     private val box = Box(context)
     private val titleView = TextView(context)
@@ -779,9 +877,11 @@ class AppCheckBox(
 
         titleView.textSize = 14f
         titleView.setTextColor(p.foreground)
+        titleView.typeface = Ui.typefaceFor(style, true)
 
         noteView.textSize = 11f
         noteView.setTextColor(p.muted)
+        noteView.typeface = Ui.typefaceFor(style, false)
 
         val column = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -831,15 +931,50 @@ class AppCheckBox(
             val h = height.toFloat()
             val inset = ring.strokeWidth / 2f
             val rect = RectF(inset, inset, w - inset, h - inset)
-            val radius = resources.displayMetrics.density * 7f
+            val d = resources.displayMetrics.density
+            val radius = d * 7f
 
+            if (style == AppButtonStyle.SOL_RNG) {
+                fill.color = Color.rgb(28, 28, 28)
+                canvas.drawRect(rect, fill)
+                ring.color = if (checked) {
+                    accent
+                } else {
+                    Color.rgb(205, 205, 205)
+                }
+                canvas.drawRect(rect, ring)
+
+                if (checked) {
+                    Glyphs.draw(canvas, Glyph.CHECK, w - 4f * d, accent, glyph)
+                }
+                return
+            }
+
+            if (style == AppButtonStyle.NEON) {
+                fill.color = Ui.withAlpha(
+                    Ui.mix(p.background, Color.BLACK, 0.45f),
+                    95
+                )
+                val neonRadius = d * 4f
+                canvas.drawRoundRect(rect, neonRadius, neonRadius, fill)
+
+                ring.color = if (checked) accent else p.muted
+                canvas.drawRoundRect(rect, neonRadius, neonRadius, ring)
+
+                if (checked) {
+                    Glyphs.draw(canvas, Glyph.CHECK, w, accent, glyph)
+                }
+                return
+            }
+
+            val classicRadius = if (style == AppButtonStyle.GLASS) d * 4f else radius
             if (checked) {
                 fill.color = accent
-                canvas.drawRoundRect(rect, radius, radius, fill)
+                canvas.drawRoundRect(rect, classicRadius, classicRadius, fill)
                 Glyphs.draw(canvas, Glyph.CHECK, w, Color.WHITE, glyph)
             } else {
                 ring.color = p.muted
-                canvas.drawRoundRect(rect, radius, radius, ring)
+                canvas.drawRoundRect(rect, classicRadius, classicRadius, ring)
             }
         }
     }
@@ -854,11 +989,15 @@ class AppSlider(
     private val min: Int,
     private val max: Int,
     initial: Int,
+    styleOverride: AppButtonStyle? = null,
+    paletteOverride: Customization.Palette? = null,
+    accentOverride: Int? = null,
     private val onChanged: (Int) -> Unit
 ) : View(context) {
 
-    private val p = Customization.palette(context)
-    private val accent = Customization.accent(context)
+    private val p = paletteOverride ?: Customization.palette(context)
+    private val accent = accentOverride ?: Customization.accent(context)
+    private val style = styleOverride ?: Customization.buttonStyle(context)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -885,6 +1024,103 @@ class AppSlider(
         val x = left + (right - left) * fraction
         val th = 6f * d
 
+        if (style == AppButtonStyle.SOL_RNG) {
+            val sh = 9f * d
+            val trackRect = RectF(left, cy - sh / 2f, right, cy + sh / 2f)
+            trackPaint.style = Paint.Style.FILL
+            trackPaint.color = Color.rgb(34, 34, 34)
+            canvas.drawRect(trackRect, trackPaint)
+
+            trackPaint.style = Paint.Style.STROKE
+            trackPaint.strokeWidth = 1.2f * d
+            trackPaint.color = Color.rgb(205, 205, 205)
+            canvas.drawRect(trackRect, trackPaint)
+
+            trackPaint.style = Paint.Style.FILL
+            trackPaint.color = accent
+            canvas.drawRect(
+                RectF(left, cy - sh / 2f, x, cy + sh / 2f),
+                trackPaint
+            )
+
+            val half = 8f * d
+            val thumbRect = RectF(x - half, cy - half, x + half, cy + half)
+            thumbPaint.color = Color.rgb(20, 20, 20)
+            canvas.drawRect(thumbRect, thumbPaint)
+
+            thumbPaint.color = Color.WHITE
+            canvas.drawRect(
+                RectF(
+                    thumbRect.left + 3f * d,
+                    thumbRect.top + 3f * d,
+                    thumbRect.right - 3f * d,
+                    thumbRect.bottom - 3f * d
+                ),
+                thumbPaint
+            )
+            return
+        }
+
+        if (style == AppButtonStyle.NEON) {
+            val nh = 11f * d
+            val trackRect = RectF(left, cy - nh / 2f, right, cy + nh / 2f)
+            val tr = nh / 2f
+
+            trackPaint.style = Paint.Style.FILL
+            trackPaint.color = Color.argb(150, 8, 8, 14)
+            canvas.drawRoundRect(trackRect, tr, tr, trackPaint)
+
+            trackPaint.color = accent
+            canvas.drawRoundRect(
+                RectF(left, cy - nh / 2f, x, cy + nh / 2f),
+                tr, tr, trackPaint
+            )
+
+            trackPaint.style = Paint.Style.STROKE
+            trackPaint.strokeWidth = 1.5f * d
+            trackPaint.color = Ui.withAlpha(accent, 95)
+            canvas.drawRoundRect(trackRect, tr, tr, trackPaint)
+            trackPaint.style = Paint.Style.FILL
+
+            thumbPaint.color = Ui.withAlpha(accent, 34)
+            canvas.drawCircle(x, cy, 14f * d, thumbPaint)
+            thumbPaint.color = accent
+            canvas.drawCircle(x, cy, 9f * d, thumbPaint)
+            thumbPaint.color = Color.WHITE
+            canvas.drawCircle(x, cy, 3.5f * d, thumbPaint)
+            return
+        }
+
+        if (style == AppButtonStyle.GLASS) {
+            val trackRect = RectF(left, cy - th / 2f, right, cy + th / 2f)
+            val tr = th / 2f
+
+            trackPaint.style = Paint.Style.FILL
+            trackPaint.color = Ui.withAlpha(p.surface, 64)
+            canvas.drawRoundRect(trackRect, tr, tr, trackPaint)
+
+            trackPaint.color = Ui.withAlpha(accent, 62)
+            canvas.drawRoundRect(
+                RectF(left, cy - th / 2f, x, cy + th / 2f),
+                tr, tr, trackPaint
+            )
+
+            trackPaint.style = Paint.Style.STROKE
+            trackPaint.strokeWidth = 1.2f * d
+            trackPaint.color = Ui.withAlpha(p.foreground, 52)
+            canvas.drawRoundRect(trackRect, tr, tr, trackPaint)
+            trackPaint.style = Paint.Style.FILL
+
+            thumbPaint.color = Ui.withAlpha(Color.WHITE, 62)
+            canvas.drawCircle(x, cy, 11f * d, thumbPaint)
+            thumbPaint.color = Ui.withAlpha(accent, 90)
+            canvas.drawCircle(x, cy, 7.5f * d, thumbPaint)
+            thumbPaint.color = Ui.withAlpha(Color.WHITE, 90)
+            canvas.drawCircle(x - 2f * d, cy - 2f * d, 2.5f * d, thumbPaint)
+            return
+        }
+
+        trackPaint.style = Paint.Style.FILL
         trackPaint.color = Ui.mix(p.surface, p.foreground, 0.18f)
         canvas.drawRoundRect(
             RectF(left, cy - th / 2f, right, cy + th / 2f),
@@ -903,6 +1139,7 @@ class AppSlider(
         thumbPaint.color = Color.WHITE
         canvas.drawCircle(x, cy, 4.5f * d, thumbPaint)
     }
+
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -945,15 +1182,20 @@ object AppInput {
         hint: String,
         text: String = "",
         multiline: Boolean = false,
-        uri: Boolean = false
+        uri: Boolean = false,
+        style: AppButtonStyle? = null,
+        paletteOverride: Customization.Palette? = null,
+        accentOverride: Int? = null
     ): EditText {
-        val p = Customization.palette(context)
-        val accent = Customization.accent(context)
+        val p = paletteOverride ?: Customization.palette(context)
+        val accent = accentOverride ?: Customization.accent(context)
+        val chosenStyle = style ?: Customization.buttonStyle(context)
 
         return EditText(context).apply {
             this.hint = hint
             setText(text)
             textSize = 14f
+            typeface = Ui.typefaceFor(chosenStyle, false)
             setTextColor(p.foreground)
             setHintTextColor(Ui.withAlpha(p.muted, 80))
 
@@ -972,9 +1214,13 @@ object AppInput {
                 setSingleLine(true)
             }
 
-            background = roundFill(
-                Ui.mix(p.surface, p.foreground, 0.08f),
-                context.pxf(14f)
+            background = Ui.fieldBackground(
+                context,
+                chosenStyle,
+                p,
+                accent,
+                14f,
+                Ui.mix(p.surface, p.foreground, 0.08f)
             )
 
             setPadding(
