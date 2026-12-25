@@ -38,6 +38,7 @@ class MainActivity : Activity() {
 
     private val palette by lazy { Customization.palette(this) }
     private val accent by lazy { Customization.accent(this) }
+    private val buttonStyle by lazy { Customization.buttonStyle(this) }
 
     private val inner
         get() = Ui.mix(
@@ -243,7 +244,8 @@ class MainActivity : Activity() {
             Customization.wallpaper(this)?.toString().orEmpty(),
             Customization.dim(this),
             Customization.cardAlpha(this),
-            Customization.cornerRadius(this)
+            Customization.cornerRadius(this),
+            Customization.buttonStyle(this).key
         ).joinToString("|")
 
     private fun registerStateReceiver() {
@@ -281,11 +283,11 @@ class MainActivity : Activity() {
 
     private fun buildInterface() {
         val frame = FrameLayout(this).apply {
-            setBackgroundColor(palette.background)
             clipChildren = false
             clipToPadding = false
         }
 
+        Ui.applyThemeBackground(frame, palette)
         Customization.applyWallpaper(this, frame)
 
         val column = LinearLayout(this).apply {
@@ -384,20 +386,32 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(6), dp(6), dp(6))
             elevation = dp(3).toFloat()
 
-            background = GradientDrawable().apply {
-                setColor(
-                    Ui.mix(
-                        palette.surface,
-                        palette.background,
-                        0.05f
-                    )
-                )
+            val base = Ui.mix(
+                palette.surface,
+                palette.background,
+                0.05f
+            )
 
-                // Полностью скруглённая капсула, а не «чëлка» снизу.
-                cornerRadius = dp(48).toFloat()
-                setStroke(
-                    dp(1),
-                    Ui.withAlpha(palette.foreground, 14)
+            background = if (buttonStyle == AppButtonStyle.CLASSIC) {
+                GradientDrawable().apply {
+                    setColor(base)
+
+                    // Полностью скруглённая капсула, а не «чëлка» снизу.
+                    cornerRadius = dp(48).toFloat()
+                    setStroke(
+                        dp(1),
+                        Ui.withAlpha(palette.foreground, 14)
+                    )
+                }
+            } else {
+                Ui.buttonBackground(
+                    this@MainActivity,
+                    buttonStyle,
+                    palette,
+                    accent,
+                    34f,
+                    false,
+                    base
                 )
             }
         }
@@ -921,14 +935,29 @@ class MainActivity : Activity() {
             lp(0, WC, 1f)
         )
 
+        val plusGlyphColor = Ui.buttonContentColor(
+            buttonStyle,
+            palette,
+            accent,
+            true,
+            Color.WHITE
+        )
+
         val plus = FrameLayout(this@MainActivity).apply {
-            background = rounded(accent, 14)
+            background = Ui.buttonBackground(
+                this@MainActivity,
+                buttonStyle,
+                palette,
+                accent,
+                14f,
+                true
+            )
 
             addView(
                 GlyphView(
                     this@MainActivity,
                     Glyph.PLUS,
-                    Color.WHITE
+                    plusGlyphColor
                 ),
                 FrameLayout.LayoutParams(
                     dp(22),
@@ -1628,13 +1657,29 @@ class MainActivity : Activity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = rounded(inner, 14)
+            background = Ui.buttonBackground(
+                this@MainActivity,
+                buttonStyle,
+                palette,
+                accent,
+                14f,
+                false,
+                inner
+            )
+
+            val contentColor = Ui.buttonContentColor(
+                buttonStyle,
+                palette,
+                accent,
+                false,
+                palette.muted
+            )
 
             addView(
                 GlyphView(
                     this@MainActivity,
                     glyph,
-                    palette.muted
+                    contentColor
                 ),
                 lp(dp(22), dp(22))
             )
@@ -1643,8 +1688,9 @@ class MainActivity : Activity() {
                 text(
                     label,
                     11f,
-                    palette.muted
+                    contentColor
                 ).apply {
+                    typeface = Ui.buttonTypeface(buttonStyle)
                     gravity = Gravity.CENTER
                     textAlignment = View.TEXT_ALIGNMENT_CENTER
                     maxLines = 1
@@ -2309,7 +2355,9 @@ class MainActivity : Activity() {
                 Customization.accentName(
                     this,
                     accent
-                )
+                ) +
+                " · " +
+                Customization.buttonStyle(this).title
 
         root.addView(
             settingRow(
