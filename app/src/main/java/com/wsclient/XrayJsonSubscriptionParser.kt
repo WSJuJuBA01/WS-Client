@@ -21,13 +21,6 @@ object XrayJsonSubscriptionParser {
         "shadowsocks"
     )
 
-    private val serverArrayNames = mapOf(
-        "vless" to "vnext",
-        "vmess" to "vnext",
-        "trojan" to "servers",
-        "shadowsocks" to "servers"
-    )
-
     fun parse(source: String): List<ServerProfile> {
         val text = source
             .trim()
@@ -195,7 +188,11 @@ object XrayJsonSubscriptionParser {
         configIndex: Int,
         errors: MutableList<String>
     ): ServerProfile? {
-        val outbounds = root.optJSONArray("outbounds") ?: return null
+        // Keep the WHOLE config, not just the first VLESS outbound.
+        // The builder will inject the app's TUN inbound while retaining
+        // routing, balancers, observatory and all proxy outbound settings.
+        val fullConfig = XraySchema.normalizeConfig(root)
+        val outbounds = fullConfig.optJSONArray("outbounds") ?: return null
 
         val primary = findFirstServerOutbound(outbounds)
 
@@ -207,10 +204,10 @@ object XrayJsonSubscriptionParser {
         }
 
         val protocol = primary.first
-        val server = primary.second
+        val endpoint = primary.second
 
-        val address = server.optString("address").trim()
-        val port = server.optInt("port", -1)
+        val address = endpoint.address.trim()
+        val port = endpoint.port
 
         if (address.isBlank() || port !in 1..65535) {
             errors +=
@@ -219,9 +216,9 @@ object XrayJsonSubscriptionParser {
             return null
         }
 
-        val meta = root.optJSONObject("meta")
+        val meta = fullConfig.optJSONObject("meta")
 
-        val name = root.optString("remarks").trim()
+        val name = fullConfig.optString("remarks").trim()
             .ifBlank {
                 meta?.optString("remarks")?.trim().orEmpty()
             }
@@ -231,11 +228,6 @@ object XrayJsonSubscriptionParser {
             .ifBlank {
                 "${protocol.uppercase()} · $address"
             }
-
-        // Keep the WHOLE config, not just the first VLESS outbound.
-        // The builder will inject the app's TUN inbound while retaining
-        // routing, balancers, observatory and all proxy outbound settings.
-        val fullConfig = JSONObject(root.toString())
 
         return ServerProfile(
             id = UUID.randomUUID().toString(),
@@ -250,7 +242,7 @@ object XrayJsonSubscriptionParser {
 
     private fun findFirstServerOutbound(
         outbounds: JSONArray
-    ): Pair<String, JSONObject>? {
+    ): Pair<String, XraySchema.Endpoint>? {
         val candidates = (0 until outbounds.length()).mapNotNull {
             outbounds.optJSONObject(it)
         }
@@ -272,23 +264,10 @@ object XrayJsonSubscriptionParser {
             val settings = outbound.optJSONObject("settings")
                 ?: continue
 
-            val arrayName = serverArrayNames[protocol]
+            val endpoint = XraySchema.firstEndpoint(protocol, settings)
                 ?: continue
 
-            val servers = settings.optJSONArray(arrayName)
-                ?: continue
-
-            for (index in 0 until servers.length()) {
-                val server = servers.optJSONObject(index)
-                    ?: continue
-
-                val address = server.optString("address").trim()
-                val port = server.optInt("port", -1)
-
-                if (address.isNotBlank() && port in 1..65535) {
-                    return protocol to server
-                }
-            }
+            return protocol to endpoint
         }
 
         return null
@@ -318,22 +297,18 @@ object XrayJsonSubscriptionParser {
             return
         }
 
-        val arrayName = serverArrayNames[protocol] ?: return
-        val servers = settings.optJSONArray(arrayName)
+        val endpoints = XraySchema.endpoints(protocol, settings)
 
-        if (servers == null || servers.length() == 0) {
+        if (endpoints.isEmpty()) {
             errors +=
-                "Объект ${configIndex + 1}: $protocol без $arrayName"
+                "Объект ${configIndex + 1}: $protocol без сервера (address/port)"
 
             return
         }
 
-        for (serverIndex in 0 until servers.length()) {
-            val server = servers.optJSONObject(serverIndex)
-                ?: continue
-
-            val address = server.optString("address").trim()
-            val port = server.optInt("port", -1)
+        for ((serverIndex, endpoint) in endpoints.withIndex()) {
+            val address = endpoint.address.trim()
+            val port = endpoint.port
 
             if (address.isBlank() || port !in 1..65535) {
                 errors +=
@@ -342,18 +317,14 @@ object XrayJsonSubscriptionParser {
                 continue
             }
 
-            val singleSettings = JSONObject(settings.toString()).apply {
-                put(
-                    arrayName,
-                    JSONArray().put(
-                        JSONObject(server.toString())
+            val singleOutbound = XraySchema.normalizeOutbound(
+                JSONObject(outbound.toString()).apply {
+                    put(
+                        "settings",
+                        JSONObject(endpoint.settings.toString())
                     )
-                )
-            }
-
-            val singleOutbound = JSONObject(outbound.toString()).apply {
-                put("settings", singleSettings)
-            }
+                }
+            )
 
             val rootName = root.optString("remarks").trim()
             val outboundName = outbound.optString("remarks").trim()
