@@ -14,8 +14,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import java.util.Locale
@@ -100,7 +98,7 @@ class SplitTunnelingActivity : Activity() {
             TextView(this).apply {
                 text = "Раздельное туннелирование"
                 textSize = 23f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = Ui.typefaceFor(buttonStyle, true)
                 setTextColor(palette.foreground)
             }
         )
@@ -109,6 +107,7 @@ class SplitTunnelingActivity : Activity() {
             TextView(this).apply {
                 text = "Выбери приложения, которые должны идти через VPN или обходить его."
                 textSize = 12f
+                typeface = Ui.typefaceFor(buttonStyle, false)
                 setTextColor(palette.muted)
                 setPadding(0, dp(7), 0, dp(14))
             }
@@ -132,6 +131,7 @@ class SplitTunnelingActivity : Activity() {
                     "Выключено: выбранные приложения обходят VPN.\n" +
                     "Включено: через VPN идут только выбранные приложения."
                 textSize = 11f
+                typeface = Ui.typefaceFor(buttonStyle, false)
                 setTextColor(palette.muted)
                 setPadding(0, dp(3), 0, dp(12))
             }
@@ -140,11 +140,19 @@ class SplitTunnelingActivity : Activity() {
         search = EditText(this).apply {
             hint = "Поиск приложения"
             textSize = 14f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setSingleLine(true)
             maxLines = 1
             setTextColor(palette.foreground)
             setHintTextColor(palette.muted)
-            background = rounded(palette.surface, 13)
+            background = Ui.fieldBackground(
+                this@SplitTunnelingActivity,
+                buttonStyle,
+                palette,
+                Customization.accent(this@SplitTunnelingActivity),
+                13f,
+                palette.surface
+            )
             setPadding(dp(13), dp(11), dp(13), dp(11))
         }
 
@@ -158,6 +166,7 @@ class SplitTunnelingActivity : Activity() {
         countText = TextView(this).apply {
             text = "Подготовка списка…"
             textSize = 11f
+            typeface = Ui.typefaceFor(buttonStyle, false)
             setTextColor(palette.muted)
             setPadding(dp(2), dp(3), 0, dp(7))
         }
@@ -497,6 +506,17 @@ class SplitTunnelingActivity : Activity() {
             val checkbox = (convertView as? AppCheckBox)
                 ?: AppCheckBox(this@SplitTunnelingActivity)
 
+            checkbox.background = Ui.themeShape(
+                this@SplitTunnelingActivity,
+                buttonStyle,
+                palette,
+                Customization.accent(this@SplitTunnelingActivity),
+                13f,
+                palette.surface,
+                border = true
+            )
+            checkbox.setPadding(dp(12), dp(9), dp(12), dp(9))
+
             val app = getItem(position)
 
             checkbox.setOnCheckedChangeListener(null)
@@ -565,16 +585,6 @@ class SplitTunnelingActivity : Activity() {
     // ---------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------
-
-    private fun rounded(
-        color: Int,
-        radius: Int
-    ): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
-        }
-    }
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
