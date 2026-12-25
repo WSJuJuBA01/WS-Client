@@ -180,40 +180,87 @@ object SubscriptionManager {
         }
 
     /**
-     * JSON (Xray-конфиги) или текстовый список ссылок:
-     * vless://, vmess://, trojan://, ss://, hy2://, hysteria2://
-     * (построчно либо целиком в base64).
+     * Подписка может быть:
+     *  • JSON-конфигом Xray (объект, массив объектов или массив ссылок);
+     *  • plaintext-списком ссылок vless://, vmess://, trojan://, ss://,
+     *    hy2://, hysteria2:// (построчно);
+     *  • base64-текстом со ссылками или JSON.
      */
-    private fun parseBody(body: String): List<ServerProfile> {
-        if (body.startsWith("{") || body.startsWith("[")) {
-            return XrayJsonSubscriptionParser.parse(body)
+    private fun parseBody(rawBody: String): List<ServerProfile> {
+        val body = rawBody
+            .trim()
+            .trimStart('\uFEFF')
+            .trim()
+
+        if (body.isEmpty()) {
+            error("Сервер вернул пустой ответ")
         }
 
-        val result = try {
-            LinkListParser.parse(body)
-        } catch (e: IllegalArgumentException) {
-            error(
-                "Не удалось распознать подписку: ${e.message}\n" +
-                    "Начало ответа: ${body.take(180)}"
-            )
-        }
+        fun tryJson(text: String): Result<List<ServerProfile>> =
+            runCatching {
+                XrayJsonSubscriptionParser.parse(text)
+            }
 
-        if (result.profiles.isEmpty()) {
-            error(
-                buildString {
-                    append("В подписке нет поддерживаемых серверов")
+        fun tryLinks(text: String): Result<List<ServerProfile>> =
+            runCatching {
+                val parsed = LinkListParser.parse(text)
 
-                    val details = result.errors.take(5)
-
-                    if (details.isNotEmpty()) {
-                        append("\n")
-                        append(details.joinToString("\n"))
-                    }
+                if (parsed.profiles.isEmpty()) {
+                    error(
+                        parsed.errors.firstOrNull()
+                            ?: "В подписке нет поддерживаемых серверов"
+                    )
                 }
+
+                parsed.profiles
+            }
+
+        if (body.startsWith("{") || body.startsWith("[")) {
+            val json = tryJson(body)
+            if (json.isSuccess) return json.getOrThrow()
+
+            val links = tryLinks(body)
+            if (links.isSuccess) return links.getOrThrow()
+
+            throw IllegalStateException(
+                json.exceptionOrNull()?.message
+                    ?: "Не удалось разобрать JSON подписки"
             )
         }
 
-        return result.profiles
+        val directLinks = tryLinks(body)
+        if (directLinks.isSuccess) return directLinks.getOrThrow()
+
+        // Base64 может содержать как список ссылок, так и JSON.
+        val decoded = LinkListParser.decodeBase64OrNull(body)
+            ?.trim()
+            ?.trimStart('\uFEFF')
+
+        if (!decoded.isNullOrBlank()) {
+            if (decoded.startsWith("{") || decoded.startsWith("[")) {
+                val json = tryJson(decoded)
+                if (json.isSuccess) return json.getOrThrow()
+            }
+
+            val decodedLinks = tryLinks(decoded)
+            if (decodedLinks.isSuccess) return decodedLinks.getOrThrow()
+        }
+
+        val directError = directLinks.exceptionOrNull()?.message
+
+        throw IllegalStateException(
+            buildString {
+                append("Не удалось распознать подписку")
+
+                if (!directError.isNullOrBlank()) {
+                    append(": ")
+                    append(directError)
+                }
+
+                append("\nНачало ответа: ")
+                append(body.take(180))
+            }
+        )
     }
 
     private fun readLimited(input: InputStream): String {
