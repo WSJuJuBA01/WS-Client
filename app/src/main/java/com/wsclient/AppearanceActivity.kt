@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -14,26 +16,133 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class AppearanceActivity : Activity() {
+    private data class Draft(
+        var family: String,
+        var dark: Boolean,
+        var accentOverride: Int?,
+        var wallpaper: Uri?,
+        var dim: Int,
+        var cardAlpha: Int,
+        var cornerRadius: Int
+    )
+
     private lateinit var root: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var previewCard: LinearLayout
+    private lateinit var previewMeta: TextView
+    private lateinit var draft: Draft
+    private var scrollPosition = 0
 
     private val palette: Customization.Palette
-        get() = Customization.palette(this)
+        get() = Customization.palette(draft.family, draft.dark)
+
+    private val accent: Int
+        get() = draft.accentOverride ?: palette.accent
+
+    private val activeAccent: Int
+        get() = if (palette.isLight) {
+            accent
+        } else {
+            Ui.mix(accent, Color.WHITE, 0.3f)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        draft = if (
+            savedInstanceState != null &&
+            savedInstanceState.containsKey("draft_family")
+        ) {
+            Draft(
+                family = savedInstanceState.getString("draft_family")
+                    ?: Customization.palette(this).family,
+                dark = savedInstanceState.getBoolean("draft_dark"),
+                accentOverride = savedInstanceState
+                    .getString("draft_accent")
+                    ?.let {
+                        runCatching {
+                            Color.parseColor(it)
+                        }.getOrNull()
+                    },
+                wallpaper = savedInstanceState
+                    .getString("draft_wallpaper")
+                    ?.let {
+                        runCatching {
+                            Uri.parse(it)
+                        }.getOrNull()
+                    },
+                dim = savedInstanceState.getInt("draft_dim"),
+                cardAlpha = savedInstanceState.getInt("draft_card_alpha"),
+                cornerRadius = savedInstanceState.getInt("draft_corner")
+            )
+        } else {
+            val savedPalette = Customization.palette(this)
+
+            Draft(
+                family = savedPalette.family,
+                dark = Customization.isDark(this),
+                accentOverride = Customization.customAccent(this),
+                wallpaper = Customization.wallpaper(this),
+                dim = Customization.dim(this),
+                cardAlpha = Customization.cardAlpha(this),
+                cornerRadius = Customization.cornerRadius(this)
+            )
+        }
+
+        if (savedInstanceState != null) {
+            scrollPosition = savedInstanceState.getInt(
+                "draft_scroll",
+                0
+            )
+        }
+
         buildUi()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+
+        if (::draft.isInitialized) {
+            outState.putString("draft_family", draft.family)
+            outState.putBoolean("draft_dark", draft.dark)
+            outState.putString(
+                "draft_accent",
+                draft.accentOverride?.let {
+                    String.format("#%06X", 0xFFFFFF and it)
+                }
+            )
+            outState.putString(
+                "draft_wallpaper",
+                draft.wallpaper?.toString()
+            )
+            outState.putInt("draft_dim", draft.dim)
+            outState.putInt("draft_card_alpha", draft.cardAlpha)
+            outState.putInt("draft_corner", draft.cornerRadius)
+            outState.putInt(
+                "draft_scroll",
+                if (::scroll.isInitialized) {
+                    scroll.scrollY
+                } else {
+                    scrollPosition
+                }
+            )
+
+            // Черновик не должен потеряться при повороте экрана.
+        }
+    }
+
     private fun buildUi() {
+        val p = palette
+
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(28))
-            setBackgroundColor(palette.background)
         }
 
-        val scroll = ScrollView(this).apply {
+        scroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(p.background)
             addView(root)
         }
 
@@ -43,27 +152,28 @@ class AppearanceActivity : Activity() {
 
         root.addView(
             label(
-                "Темы, палитра акцентов, обои и форма карточек",
+                "Темы, акцент, обои и форма карточек — " +
+                    "с живым предпросмотром до сохранения",
                 13,
                 false
             ).also {
-                it.setTextColor(palette.muted)
+                it.setTextColor(p.muted)
                 it.setPadding(0, dp(5), 0, dp(16))
             }
         )
 
         root.addView(
             action(
-                if (palette.isLight) {
+                if (p.isLight) {
                     "Переключить на тёмную тему"
                 } else {
                     "Переключить на светлую тему"
                 },
-                Customization.accent(this),
-                contrastColor(Customization.accent(this))
+                accent,
+                contrastColor(accent)
             ) {
-                Customization.toggleDark(this)
-                buildUi()
+                draft.dark = !draft.dark
+                rebuildUi()
             }
         )
 
@@ -72,7 +182,7 @@ class AppearanceActivity : Activity() {
         root.addView(space(16))
         root.addView(sectionLabel("ТЕМА"))
 
-        Customization.presets(this).forEach { preset ->
+        Customization.presets(draft.dark).forEach { preset ->
             root.addView(themeRow(preset))
             root.addView(space(7))
         }
@@ -82,13 +192,15 @@ class AppearanceActivity : Activity() {
         root.addView(space(14))
         root.addView(sectionLabel("АКЦЕНТНЫЙ ЦВЕТ"))
 
-        val accent = Customization.accent(this)
-
         val preview = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(palette.surface, 16)
+            background = GradientDrawable().apply {
+                setColor(Ui.withAlpha(p.surface, draft.cardAlpha))
+                cornerRadius = dp(draft.cornerRadius).toFloat()
+                setStroke(dp(1), Ui.withAlpha(p.foreground, 14))
+            }
         }
 
         preview.addView(
@@ -111,7 +223,7 @@ class AppearanceActivity : Activity() {
                     String.format("#%06X", 0xFFFFFF and accent),
                 12,
                 false
-            ).also { it.setTextColor(palette.muted) }
+            ).also { it.setTextColor(p.muted) }
         )
 
         preview.addView(previewText)
@@ -125,8 +237,8 @@ class AppearanceActivity : Activity() {
         root.addView(
             action(
                 "Выбрать цвет по HEX",
-                palette.surface,
-                palette.foreground
+                p.surface,
+                p.foreground
             ) {
                 editAccent()
             }
@@ -135,11 +247,11 @@ class AppearanceActivity : Activity() {
         root.addView(
             action(
                 "Сбросить акцент темы",
-                palette.surface,
-                palette.foreground
+                p.surface,
+                p.foreground
             ) {
-                Customization.clearAccent(this)
-                buildUi()
+                draft.accentOverride = null
+                rebuildUi()
             }
         )
 
@@ -151,8 +263,8 @@ class AppearanceActivity : Activity() {
         root.addView(
             action(
                 "Выбрать изображение из галереи",
-                palette.surface,
-                palette.foreground
+                p.surface,
+                p.foreground
             ) {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -169,39 +281,46 @@ class AppearanceActivity : Activity() {
         root.addView(
             action(
                 "Убрать обои",
-                palette.surface,
-                palette.foreground
+                p.surface,
+                p.foreground
             ) {
-                Customization.setWallpaper(this, null)
-                buildUi()
+                draft.wallpaper = null
+                rebuildUi()
             }
         )
-        root.addView(space(8))
+
+        // ───────────── Предпросмотр и форма ─────────────
+
+        root.addView(space(16))
+        root.addView(sectionLabel("ПРЕДПРОСМОТР"))
+
+        previewCard = buildPreviewCard()
+        root.addView(previewCard)
+        root.addView(space(14))
 
         root.addView(
             sliderBlock(
                 "Затемнение обоев",
                 0,
                 90,
-                Customization.dim(this)
+                draft.dim
             ) {
-                Customization.setDim(this, it)
+                draft.dim = it
+                updateLivePreview()
             }
         )
 
-        // ───────────── Карточки и форма ─────────────
-
-        root.addView(space(16))
-        root.addView(sectionLabel("КАРТОЧКИ И ФОРМА"))
+        root.addView(space(8))
 
         root.addView(
             sliderBlock(
                 "Прозрачность карточек",
                 45,
                 100,
-                Customization.cardAlpha(this)
+                draft.cardAlpha
             ) {
-                Customization.setCardAlpha(this, it)
+                draft.cardAlpha = it
+                updateLivePreview()
             }
         )
 
@@ -212,10 +331,11 @@ class AppearanceActivity : Activity() {
                 "Скругление карточек",
                 12,
                 34,
-                Customization.cornerRadius(this),
+                draft.cornerRadius,
                 suffix = " dp"
             ) {
-                Customization.setCornerRadius(this, it)
+                draft.cornerRadius = it
+                updateLivePreview()
             }
         )
 
@@ -223,18 +343,190 @@ class AppearanceActivity : Activity() {
 
         root.addView(
             action(
-                "ГОТОВО",
-                Customization.accent(this),
-                contrastColor(Customization.accent(this))
+                "Сохранить",
+                accent,
+                contrastColor(accent)
+            ) {
+                saveDraft()
+            }
+        )
+
+        root.addView(space(8))
+
+        root.addView(
+            action(
+                "Отмена",
+                p.surface,
+                p.foreground
             ) {
                 finish()
             }
         )
 
         setContentView(scroll)
-        Ui.prepareWindow(this, palette)
+        Ui.prepareWindow(this, p)
         Ui.padWithInsets(root)
-        applyWallpaperPreview()
+        applyPreviewBackground()
+        updatePreviewCardStyle()
+
+        if (scrollPosition > 0) {
+            scroll.post {
+                scroll.scrollTo(0, scrollPosition)
+            }
+        }
+    }
+
+    private fun buildPreviewCard(): LinearLayout {
+        val p = palette
+        val a = accent
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        head.addView(
+            dot(a, 26),
+            LinearLayout.LayoutParams(dp(26), dp(26))
+        )
+
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+
+        titles.addView(
+            label("Пример карточки", 15, true)
+        )
+
+        previewMeta = label("", 11, false).also {
+            it.setTextColor(p.muted)
+        }
+
+        titles.addView(previewMeta)
+        head.addView(
+            titles,
+            LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+        card.addView(head)
+        card.addView(space(12))
+
+        val sample = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        sample.addView(
+            GlyphView(this, Glyph.SERVER, activeAccent),
+            LinearLayout.LayoutParams(dp(18), dp(18))
+        )
+
+        sample.addView(
+            label("Сервер подписки", 13, true).also {
+                it.setPadding(dp(9), 0, dp(8), 0)
+            },
+            LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+
+        sample.addView(
+            label("Подключиться", 12, true).also {
+                it.gravity = Gravity.CENTER
+                it.setTextColor(contrastColor(a))
+                it.setPadding(dp(11), dp(7), dp(11), dp(7))
+                it.background = rounded(a, 14)
+            }
+        )
+
+        card.addView(sample)
+
+        return card
+    }
+
+    private fun updatePreviewCardStyle() {
+        if (!::previewCard.isInitialized) return
+
+        val p = palette
+
+        previewCard.background = GradientDrawable().apply {
+            setColor(Ui.withAlpha(p.surface, draft.cardAlpha))
+            cornerRadius = dp(draft.cornerRadius).toFloat()
+            setStroke(dp(1), Ui.withAlpha(p.foreground, 16))
+        }
+
+        if (::previewMeta.isInitialized) {
+            previewMeta.text =
+                "Прозрачность ${draft.cardAlpha}% · " +
+                    "скругление ${draft.cornerRadius} dp · " +
+                    "затемнение ${draft.dim}%"
+        }
+
+        previewCard.invalidate()
+    }
+
+    private fun updateLivePreview() {
+        updatePreviewCardStyle()
+        updateDimOverlay()
+    }
+
+    private fun updateDimOverlay() {
+        if (!::scroll.isInitialized) return
+
+        val background = scroll.background
+        if (background !is LayerDrawable) return
+
+        val overlay = runCatching {
+            background.getDrawable(1) as? ColorDrawable
+        }.getOrNull() ?: return
+
+        overlay.color = Color.argb(
+            draft.dim.coerceIn(0, 90) * 255 / 100,
+            0,
+            0,
+            0
+        )
+        background.invalidateSelf()
+        scroll.invalidate()
+    }
+
+    private fun rebuildUi() {
+        if (::scroll.isInitialized) {
+            scrollPosition = scroll.scrollY
+        }
+
+        buildUi()
+    }
+
+    private fun saveDraft() {
+        Customization.setPreset(this, draft.family)
+        Customization.setDark(this, draft.dark)
+
+        val customAccent = draft.accentOverride
+        if (customAccent != null) {
+            Customization.setAccent(this, customAccent)
+        } else {
+            Customization.clearAccent(this)
+        }
+
+        Customization.setWallpaper(this, draft.wallpaper)
+        Customization.setDim(this, draft.dim)
+        Customization.setCardAlpha(this, draft.cardAlpha)
+        Customization.setCornerRadius(this, draft.cornerRadius)
+
+        scrollPosition = 0
+        finish()
     }
 
     private fun buildAccentPalette(
@@ -265,11 +557,8 @@ class AppearanceActivity : Activity() {
                     contentDescription = item.name
                     Ui.pressable(this)
                     setOnClickListener {
-                        Customization.setAccent(
-                            this@AppearanceActivity,
-                            item.color
-                        )
-                        buildUi()
+                        draft.accentOverride = item.color
+                        rebuildUi()
                     }
                 }
 
@@ -301,7 +590,11 @@ class AppearanceActivity : Activity() {
                 )
 
                 if (selected) {
-                    val check = GlyphView(this, Glyph.CHECK, contrastColor(item.color))
+                    val check = GlyphView(
+                        this,
+                        Glyph.CHECK,
+                        contrastColor(item.color)
+                    )
                     cell.addView(
                         check,
                         android.widget.FrameLayout.LayoutParams(
@@ -332,7 +625,8 @@ class AppearanceActivity : Activity() {
         preset: Customization.Palette
     ): LinearLayout {
         val selected = palette.family == preset.family
-        val accent = Customization.accent(this)
+        val a = accent
+        val rowAccent = activeAccent
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -342,7 +636,7 @@ class AppearanceActivity : Activity() {
             background = GradientDrawable().apply {
                 setColor(
                     if (selected) {
-                        Ui.mix(palette.surface, accent, 0.10f)
+                        Ui.mix(palette.surface, a, 0.10f)
                     } else {
                         palette.surface
                     }
@@ -350,7 +644,7 @@ class AppearanceActivity : Activity() {
                 cornerRadius = dp(15).toFloat()
 
                 if (selected) {
-                    setStroke(dp(1), Ui.withAlpha(accent, 70))
+                    setStroke(dp(1), Ui.withAlpha(a, 70))
                 }
             }
 
@@ -359,11 +653,8 @@ class AppearanceActivity : Activity() {
             Ui.pressable(this)
 
             setOnClickListener {
-                Customization.setPreset(
-                    this@AppearanceActivity,
-                    preset.family
-                )
-                buildUi()
+                draft.family = preset.family
+                rebuildUi()
             }
         }
 
@@ -401,7 +692,7 @@ class AppearanceActivity : Activity() {
         if (selected) {
             row.addView(
                 label("✓", 16, true).also {
-                    it.setTextColor(accent)
+                    it.setTextColor(rowAccent)
                 }
             )
         }
@@ -415,7 +706,7 @@ class AppearanceActivity : Activity() {
             "#RRGGBB",
             String.format(
                 "#%06X",
-                0xFFFFFF and Customization.accent(this)
+                0xFFFFFF and accent
             )
         )
 
@@ -435,8 +726,8 @@ class AppearanceActivity : Activity() {
                         true
                     )
                 } else {
-                    Customization.setAccent(this, color)
-                    buildUi()
+                    draft.accentOverride = color
+                    rebuildUi()
                 }
             }
             .setNegativeButton("Отмена", null)
@@ -472,8 +763,14 @@ class AppearanceActivity : Activity() {
         return block
     }
 
-    private fun applyWallpaperPreview() {
-        Customization.applyWallpaper(this, root)
+    private fun applyPreviewBackground() {
+        scroll.setBackgroundColor(palette.background)
+        Customization.applyWallpaper(
+            this,
+            scroll,
+            draft.wallpaper,
+            draft.dim
+        )
     }
 
     @Deprecated("Deprecated Android callback retained for minSdk 24")
@@ -495,8 +792,8 @@ class AppearanceActivity : Activity() {
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
-            Customization.setWallpaper(this, uri)
-            buildUi()
+            draft.wallpaper = uri
+            rebuildUi()
         } catch (e: Exception) {
             AppToast.show(
                 this,
