@@ -113,7 +113,11 @@ object ProfileStore {
         a.protocol.equals(b.protocol, true) &&
             a.address.equals(b.address, true) &&
             a.port == b.port &&
-            canonicalJson(a.config) == canonicalJson(b.config)
+            canonicalJson(
+                XraySchema.normalizeConfig(a.config)
+            ) == canonicalJson(
+                XraySchema.normalizeConfig(b.config)
+            )
 
     private fun canonicalJson(value: JSONObject): String {
         fun canonical(v: Any?): String =
@@ -157,6 +161,8 @@ object ProfileStore {
         val config = item.optJSONObject("config")
             ?: error("Missing profile config")
 
+        val normalizedConfig = XraySchema.normalizeConfig(config)
+
         return ServerProfile(
             id,
             item.optString("name")
@@ -165,7 +171,7 @@ object ProfileStore {
             address,
             port,
             item.optString("rawLink", ""),
-            JSONObject(config.toString())
+            normalizedConfig
         )
     }
 
@@ -186,7 +192,7 @@ object ProfileStore {
                     put("rawLink", p.rawLink)
                     put(
                         "config",
-                        JSONObject(p.config.toString())
+                        XraySchema.normalizeConfig(p.config)
                     )
                 }
             )
