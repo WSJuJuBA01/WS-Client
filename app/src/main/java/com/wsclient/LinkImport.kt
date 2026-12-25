@@ -167,10 +167,6 @@ object Hysteria2Codec {
 
         val sni = q["sni"]?.takeIf { it.isNotBlank() } ?: host
 
-        val insecure = listOf(q["insecure"], q["allowInsecure"]).any {
-            it == "1" || it.equals("true", true)
-        }
-
         val alpn = q["alpn"]
             ?.takeIf { it.isNotBlank() }
             ?.split(',')
@@ -179,17 +175,17 @@ object Hysteria2Codec {
 
         val tls = JSONObject().apply {
             put("serverName", sni)
-            put("allowInsecure", insecure)
             put("alpn", JSONArray(alpn))
 
-            q["pinSHA256"]
-                ?.takeIf { it.isNotBlank() }
-                ?.let { pin ->
-                    put(
-                        "pinnedPeerCertSha256",
-                        JSONArray().put(pin.replace(":", "").lowercase())
-                    )
-                }
+            val pins = q["pinSHA256"]
+                ?.split(',')
+                ?.map { it.replace(":", "").trim().lowercase() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+
+            if (pins.isNotEmpty()) {
+                put("pinnedPeerCertSha256", pins.joinToString(","))
+            }
         }
 
         val finalMask = JSONObject()
