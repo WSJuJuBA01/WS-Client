@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private lateinit var pages: List<ScrollView>
     private lateinit var navGlyphs: List<GlyphView>
     private lateinit var navLabels: List<TextView>
+    private lateinit var navItems: List<LinearLayout>
 
     private lateinit var statusText: TextView
     private lateinit var statusDescription: TextView
@@ -63,12 +64,29 @@ class MainActivity : Activity() {
     private lateinit var powerButton: PowerButtonView
     private lateinit var homeServerName: TextView
     private lateinit var homeServerInfo: TextView
+    private lateinit var homeServersTitle: TextView
+    private lateinit var homeServersList: LinearLayout
+    private lateinit var homeServersSection: LinearLayout
     private lateinit var serversList: LinearLayout
+    private lateinit var settingsRoot: LinearLayout
     private lateinit var statUp: TextView
     private lateinit var statUpSpeed: TextView
     private lateinit var statDown: TextView
     private lateinit var statDownSpeed: TextView
     private lateinit var statTime: TextView
+
+    // Пульсирующее многоточие у статуса «Подключение…».
+    private var connectingDots = 0
+    private val connectingAnimator = object : Runnable {
+        override fun run() {
+            if (connectionState != VPNService.STATE_CONNECTING) return
+            if (!AppSettings.animationsEnabled(this@MainActivity)) return
+
+            connectingDots = (connectingDots + 1) % 4
+            statusText.text = "Подключение" + ".".repeat(connectingDots)
+            trafficHandler.postDelayed(this, 300L)
+        }
+    }
 
     // -1 = ошибка проверки.
     private val pingResults =
@@ -175,6 +193,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         trafficHandler.removeCallbacks(trafficUpdater)
+        trafficHandler.removeCallbacks(connectingAnimator)
         unregisterStateReceiver()
 
         super.onStop()
@@ -204,6 +223,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         trafficHandler.removeCallbacks(trafficUpdater)
+        trafficHandler.removeCallbacks(connectingAnimator)
         unregisterStateReceiver()
         super.onDestroy()
     }
@@ -216,7 +236,8 @@ class MainActivity : Activity() {
             Customization.accent(this),
             Customization.wallpaper(this)?.toString().orEmpty(),
             Customization.dim(this),
-            Customization.cardAlpha(this)
+            Customization.cardAlpha(this),
+            Customization.cornerRadius(this)
         ).joinToString("|")
 
     private fun registerStateReceiver() {
@@ -288,13 +309,34 @@ class MainActivity : Activity() {
 
         val nav = buildNav()
 
+        // Плавающая пилюля снизу: отделяем её от краёв
+        // и системной полосы жестов.
+        val navWrapper = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            setPadding(
+                dp(14),
+                dp(4),
+                dp(14),
+                dp(10)
+            )
+        }
+
+        navWrapper.addView(
+            nav,
+            FrameLayout.LayoutParams(
+                MP,
+                dp(68)
+            )
+        )
+
         column.addView(
             host,
             lp(MP, 0, 1f)
         )
 
         column.addView(
-            nav,
+            navWrapper,
             lp(MP, WC)
         )
 
@@ -317,45 +359,39 @@ class MainActivity : Activity() {
                 0
             )
 
-            // Нижняя панель учитывает системную навигацию
-            // и область жестов Android.
-            nav.setPadding(
-                dp(10),
-                dp(9),
-                dp(10),
-                dp(14) + insets.bottom
+            // Нижняя пилюля приподнята над областью жестов Android.
+            navWrapper.setPadding(
+                dp(14),
+                dp(4),
+                dp(14),
+                dp(10) + insets.bottom
             )
-
-            nav.minimumHeight = dp(76) + insets.bottom
-
-            nav.clipChildren = false
-            nav.clipToPadding = false
         }
     }
 
     private fun buildNav(): LinearLayout {
-        val radius = dp(24).toFloat()
-
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            elevation = dp(3).toFloat()
 
             background = GradientDrawable().apply {
                 setColor(
                     Ui.mix(
                         palette.surface,
                         palette.background,
-                        0.1f
+                        0.05f
                     )
                 )
 
-                cornerRadii = floatArrayOf(
-                    radius, radius,
-                    radius, radius,
-                    0f, 0f,
-                    0f, 0f
+                // Полностью скруглённая капсула, а не «чëлка» снизу.
+                cornerRadius = dp(48).toFloat()
+                setStroke(
+                    dp(1),
+                    Ui.withAlpha(palette.foreground, 14)
                 )
             }
         }
@@ -369,6 +405,7 @@ class MainActivity : Activity() {
 
         val glyphs = ArrayList<GlyphView>()
         val labels = ArrayList<TextView>()
+        val items = ArrayList<LinearLayout>()
 
         definitions.forEachIndexed { index, (glyph, title) ->
 
@@ -380,19 +417,19 @@ class MainActivity : Activity() {
 
             val label = text(
                 title,
-                11f,
+                10.5f,
                 palette.muted
             ).apply {
                 gravity = Gravity.CENTER
-                includeFontPadding = true
+                includeFontPadding = false
 
-                minHeight = dp(20)
+                minHeight = dp(18)
 
                 setPadding(
                     dp(1),
                     dp(3),
                     dp(1),
-                    dp(3)
+                    0
                 )
 
                 maxLines = 1
@@ -407,38 +444,45 @@ class MainActivity : Activity() {
                 clipToPadding = false
 
                 setPadding(
-                    dp(2),
-                    dp(5),
-                    dp(2),
-                    dp(5)
+                    dp(4),
+                    dp(4),
+                    dp(4),
+                    dp(4)
                 )
 
                 addView(
                     icon,
-                    lp(dp(25), dp(25))
+                    lp(dp(23), dp(23))
                 )
 
                 addView(
                     label,
                     lp(MP, WC)
                 )
-
-                minimumHeight = dp(62)
             }.onTap {
                 showTab(index)
             }
 
             glyphs.add(icon)
             labels.add(label)
+            items.add(item)
 
             nav.addView(
                 item,
-                lp(0, WC, 1f)
+                LinearLayout.LayoutParams(
+                    0,
+                    MP,
+                    1f
+                ).apply {
+                    leftMargin = dp(2)
+                    rightMargin = dp(2)
+                }
             )
         }
 
         navGlyphs = glyphs
         navLabels = labels
+        navItems = items
 
         return nav
     }
@@ -472,6 +516,31 @@ class MainActivity : Activity() {
                 },
                 Typeface.NORMAL
             )
+        }
+
+        navItems.forEachIndexed { i, item ->
+            item.background =
+                if (i == index) {
+                    GradientDrawable().apply {
+                        setColor(
+                            Ui.withAlpha(
+                                accent,
+                                if (palette.isLight) 22 else 30
+                            )
+                        )
+                        cornerRadius = dp(30).toFloat()
+                        setStroke(
+                            dp(1),
+                            Ui.withAlpha(accent, 42)
+                        )
+                    }
+                } else {
+                    null
+                }
+        }
+
+        if (index == 0) {
+            updateConnectionUi()
         }
     }
 
@@ -598,21 +667,21 @@ class MainActivity : Activity() {
             }
         )
 
+        // Надпись-подсказка под кнопкой питания, а не отдельная кнопка.
         connectButton = text(
-            "ПОДКЛЮЧИТЬСЯ",
-            14f,
-            Color.WHITE,
+            "Подключиться",
+            13f,
+            palette.muted,
             true
         ).apply {
             gravity = Gravity.CENTER
-            letterSpacing = 0.04f
-        }.onTap {
-            toggleConnection()
+            letterSpacing = 0.02f
+            setPadding(0, dp(2), 0, dp(2))
         }
 
         connectionCard.addView(
             connectButton,
-            lp(MP, dp(54))
+            lp(MP, WC)
         )
 
         addView(connectionCard)
@@ -677,6 +746,43 @@ class MainActivity : Activity() {
         )
 
         addView(serverCard)
+        space(12)
+
+        // Серверы на главном экране.
+        homeServersSection = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val homeServersHead = row().apply {
+            setPadding(0, 0, 0, dp(8))
+        }
+
+        homeServersTitle = label("СЕРВЕРЫ")
+
+        homeServersHead.addView(
+            homeServersTitle,
+            lp(0, WC, 1f)
+        )
+
+        val allServers = text(
+            "Все →",
+            12f,
+            activeColor,
+            true
+        ).onTap {
+            showTab(1)
+        }
+
+        homeServersHead.addView(allServers)
+
+        homeServersList = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        homeServersSection.addView(homeServersHead)
+        homeServersSection.addView(homeServersList)
+
+        addView(homeServersSection)
         space(12)
 
         // Импорт / Подписки.
@@ -845,6 +951,7 @@ class MainActivity : Activity() {
         }
 
         refreshHomeServer(profiles)
+        refreshHomeServers(profiles)
         serversList.removeAllViews()
 
         if (profiles.isEmpty()) {
@@ -899,7 +1006,7 @@ class MainActivity : Activity() {
                     addServerCard(
                         group,
                         group.title,
-                        members
+                        orderedProfiles(members)
                     )
                 }
             }
@@ -912,9 +1019,259 @@ class MainActivity : Activity() {
             addServerCard(
                 null,
                 "Отдельные серверы",
-                loose
+                orderedProfiles(loose)
             )
         }
+    }
+
+    private fun orderedProfiles(
+        source: List<ServerProfile>
+    ): List<ServerProfile> =
+        when (AppSettings.sortMode(this)) {
+            AppSettings.SORT_NAME ->
+                source.sortedBy {
+                    it.name.lowercase()
+                }
+
+            AppSettings.SORT_PING ->
+                source.sortedBy { profile ->
+                    val ping = pingResults[profile.id]
+
+                    ping?.let {
+                        if (it < 0L) Long.MAX_VALUE else it
+                    } ?: (Long.MAX_VALUE - 1)
+                }
+
+            else -> source
+        }
+
+    private fun refreshHomeServers(
+        profiles: List<ServerProfile>
+    ) {
+        if (!::homeServersList.isInitialized) return
+
+        val show = AppSettings.showHomeServers(this)
+        homeServersSection.visibility =
+            if (show) View.VISIBLE else View.GONE
+
+        homeServersList.removeAllViews()
+
+        if (!show) return
+
+        homeServersTitle.text =
+            "СЕРВЕРЫ · ${profiles.size}"
+
+        if (profiles.isEmpty()) {
+            val empty = card(20, 16)
+
+            empty.addView(
+                text(
+                    "Нет серверов",
+                    14f,
+                    palette.foreground,
+                    true
+                ).apply {
+                    gravity = Gravity.CENTER
+                },
+                lp(MP, WC)
+            )
+
+            empty.addView(
+                text(
+                    "Нажми «+» на вкладке «Серверы» или «Импорт»",
+                    11f,
+                    palette.muted
+                ).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(5), 0, 0)
+                },
+                lp(MP, WC)
+            )
+
+            homeServersList.addView(empty)
+            return
+        }
+
+        val limit = AppSettings.homeServerLimit(this)
+        val sorted = orderedProfiles(profiles)
+        val shown =
+            if (limit <= 0 || sorted.size <= limit) {
+                sorted
+            } else {
+                sorted.take(limit)
+            }
+
+        val card = card(22, 8)
+
+        shown.forEachIndexed { index, profile ->
+            addHomeServerRow(profile, card)
+
+            if (index != shown.lastIndex) {
+                card.addView(
+                    View(this).apply {
+                        setBackgroundColor(
+                            Ui.withAlpha(palette.foreground, 9)
+                        )
+                    },
+                    lp(MP, 1)
+                )
+            }
+        }
+
+        if (shown.size < sorted.size) {
+            card.addView(
+                View(this).apply {
+                    setBackgroundColor(
+                        Ui.withAlpha(palette.foreground, 9)
+                    )
+                },
+                lp(MP, 1)
+            )
+
+            card.addView(
+                text(
+                    "Ещё ${sorted.size - shown.size} серверов →",
+                    12f,
+                    activeColor,
+                    true
+                ).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(12), 0, dp(10))
+                }.onTap {
+                    showTab(1)
+                },
+                lp(MP, WC)
+            )
+        }
+
+        homeServersList.addView(card)
+    }
+
+    private fun addHomeServerRow(
+        profile: ServerProfile,
+        parent: LinearLayout
+    ) {
+        val selected = profile.id == selectedId
+
+        val row = row().apply {
+            setPadding(
+                dp(8),
+                dp(10),
+                dp(8),
+                dp(10)
+            )
+        }.onTap {
+            selectProfile(profile.id)
+        }
+
+        row.setOnLongClickListener {
+            showProfileMenu(profile)
+            true
+        }
+
+        row.addView(
+            GlyphView(
+                this,
+                Glyph.SERVER,
+                if (selected) activeColor else palette.muted
+            ),
+            lp(dp(20), dp(20))
+        )
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+
+        column.addView(
+            text(
+                profile.name,
+                14.5f,
+                palette.foreground,
+                selected
+            ).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        )
+
+        val subtitle =
+            if (AppSettings.compactServerList(this)) {
+                ""
+            } else {
+                "${profile.protocol} · ${profile.address}:${profile.port}"
+            }
+
+        if (subtitle.isNotEmpty()) {
+            column.addView(
+                text(
+                    subtitle,
+                    11f,
+                    palette.muted
+                ).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+            )
+        }
+
+        row.addView(
+            column,
+            lp(0, WC, 1f)
+        )
+
+        if (selected) {
+            row.addView(
+                badge("Выбран", activeColor)
+            )
+        }
+
+        val ping = pingResults[profile.id]
+        val isPinging = profile.id in pingingIds
+
+        if (
+            AppSettings.showPingInList(this) &&
+            (isPinging || ping != null)
+        ) {
+            val label = if (isPinging) {
+                "…"
+            } else {
+                ping?.let { value ->
+                    if (value < 0L) "ошибка" else "$value мс"
+                }.orEmpty()
+            }
+
+            if (label.isNotEmpty()) {
+                val color = if (isPinging) {
+                    palette.muted
+                } else {
+                    ping?.let { value ->
+                        when {
+                            value < 0L -> RED
+                            value < 250L -> GREEN
+                            value < 600L -> AMBER
+                            else -> RED
+                        }
+                    } ?: palette.muted
+                }
+
+                row.addView(
+                    text(
+                        label,
+                        11f,
+                        color,
+                        true
+                    ).apply {
+                        setPadding(dp(6), 0, 0, 0)
+                    }
+                )
+            }
+        }
+
+        parent.addView(
+            row,
+            lp(MP, WC)
+        )
     }
 
     private fun refreshHomeServer(
@@ -1366,14 +1723,16 @@ class MainActivity : Activity() {
         parent: LinearLayout
     ) {
         val selected = profile.id == selectedId
+        val compact = AppSettings.compactServerList(this)
+        val padV = if (compact) dp(7) else dp(11)
 
         val row = row()
             .apply {
                 setPadding(
                     dp(2),
-                    dp(11),
+                    padV,
                     dp(2),
-                    dp(11)
+                    padV
                 )
             }
             .onTap {
@@ -1412,16 +1771,18 @@ class MainActivity : Activity() {
             }
         )
 
-        column.addView(
-            text(
-                "${profile.protocol} · ${profile.address}:${profile.port}",
-                11f,
-                palette.muted
-            ).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-        )
+        if (!compact) {
+            column.addView(
+                text(
+                    "${profile.protocol} · ${profile.address}:${profile.port}",
+                    11f,
+                    palette.muted
+                ).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+            )
+        }
 
         row.addView(
             column,
@@ -1434,45 +1795,55 @@ class MainActivity : Activity() {
         // Статус выбранного сервера не скрывает результат пинга.
         if (selected) {
             row.addView(
-                badge("Выбран", GREEN)
+                badge("Выбран", activeColor)
             )
         }
 
         val isPinging = profile.id in pingingIds
         val pingResult = pingResults[profile.id]
 
-        val pingLabel = when {
-            isPinging -> "…"
-            pingResult == null -> null
-            pingResult < 0L -> "ошибка"
-            else -> "$pingResult мс"
-        }
-
-        if (pingLabel != null) {
-            val pingColor = when {
-                isPinging -> palette.muted
-                pingResult == null -> palette.muted
-                pingResult < 0L -> RED
-                pingResult < 250L -> GREEN
-                pingResult < 600L -> AMBER
-                else -> RED
+        if (
+            AppSettings.showPingInList(this) &&
+            (isPinging || pingResult != null)
+        ) {
+            val pingLabel = if (isPinging) {
+                "…"
+            } else {
+                pingResult?.let { value ->
+                    if (value < 0L) "ошибка" else "$value мс"
+                }.orEmpty()
             }
 
-            row.addView(
-                text(
-                    pingLabel,
-                    12f,
-                    pingColor,
-                    true
-                ).apply {
-                    setPadding(
-                        dp(6),
-                        0,
-                        dp(4),
-                        0
-                    )
+            if (pingLabel.isNotEmpty()) {
+                val pingColor = if (isPinging) {
+                    palette.muted
+                } else {
+                    pingResult?.let { value ->
+                        when {
+                            value < 0L -> RED
+                            value < 250L -> GREEN
+                            value < 600L -> AMBER
+                            else -> RED
+                        }
+                    } ?: palette.muted
                 }
-            )
+
+                row.addView(
+                    text(
+                        pingLabel,
+                        12f,
+                        pingColor,
+                        true
+                    ).apply {
+                        setPadding(
+                            dp(6),
+                            0,
+                            dp(4),
+                            0
+                        )
+                    }
+                )
+            }
         }
 
         // Отдельная кнопка проверки конкретного сервера.
@@ -1760,9 +2131,37 @@ class MainActivity : Activity() {
     // Настройки
     // ---------------------------------------------------------
 
-    private fun buildSettingsPage() = page {
+    private fun buildSettingsPage(): ScrollView {
+        settingsRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(
+                dp(18),
+                dp(14),
+                dp(18),
+                dp(20)
+            )
+        }
 
-        addView(
+        fillSettingsPage()
+
+        return ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(settingsRoot)
+        }
+    }
+
+    private fun rebuildSettingsPage() {
+        if (!::settingsRoot.isInitialized) return
+        fillSettingsPage()
+    }
+
+    private fun fillSettingsPage() {
+        val root = settingsRoot
+
+        root.removeAllViews()
+
+        root.addView(
             text(
                 "Настройки",
                 24f,
@@ -1771,13 +2170,24 @@ class MainActivity : Activity() {
             )
         )
 
-        space(14)
+        // ───────────── Оформление ─────────────
 
-        addView(
+        root.addView(settingsSection("ОФОРМЛЕНИЕ"))
+
+        val appearanceSub =
+            "${palette.title} · " +
+                (if (palette.isLight) "светлая" else "тёмная") +
+                " · " +
+                Customization.accentName(
+                    this,
+                    accent
+                )
+
+        root.addView(
             settingRow(
                 Glyph.GEAR,
-                "Внешний вид",
-                "Темы, акцент, обои"
+                "Кастомизация",
+                appearanceSub
             ) {
                 startActivity(
                     Intent(
@@ -1788,9 +2198,324 @@ class MainActivity : Activity() {
             }
         )
 
-        space(10)
+        // ───────────── Подключение ─────────────
 
-        addView(
+        root.addView(settingsSection("ПОДКЛЮЧЕНИЕ"))
+
+        addSwitchSetting(
+            root,
+            Glyph.POWER,
+            "Автоподключение",
+            "Подключаться при запуске",
+            AutoConnect.enabled(this)
+        ) { value ->
+            AutoConnect.setEnabled(this, value)
+        }
+
+        root.space(10)
+
+        addSwitchSetting(
+            root,
+            Glyph.POWER,
+            "Подключаться после перезагрузки",
+            "Автозапуск VPN при включении телефона",
+            AppSettings.bootConnect(this)
+        ) { value ->
+            AppSettings.setBootConnect(this, value)
+        }
+
+        root.space(10)
+
+        val dns = AppSettings.dnsServer(this)
+        val dnsOptions = AppSettings.DNS_PRESETS + "Свой адрес…"
+        val dnsIndex = AppSettings.DNS_PRESETS.indexOf(dns)
+            .let { if (it >= 0) it else AppSettings.DNS_PRESETS.size }
+
+        root.addView(
+            settingRow(
+                Glyph.GLOBE,
+                "DNS-сервер",
+                if (dnsIndex == AppSettings.DNS_PRESETS.size) {
+                    "$dns (свой)"
+                } else {
+                    dns
+                }
+            ) {
+                pickOption(
+                    "DNS-сервер",
+                    dnsOptions,
+                    dnsIndex
+                ) { which ->
+                    if (which < AppSettings.DNS_PRESETS.size) {
+                        AppSettings.setDnsServer(
+                            this,
+                            AppSettings.DNS_PRESETS[which]
+                        )
+                    } else {
+                        showCustomDnsDialog()
+                        return@pickOption
+                    }
+                }
+            }
+        )
+
+        root.space(10)
+
+        val mtu = AppSettings.mtu(this)
+        root.addView(
+            settingRow(
+                Glyph.CHART,
+                "MTU туннеля",
+                "$mtu байт"
+            ) {
+                val options = AppSettings.MTU_PRESETS.map { it.toString() }
+                val selected = AppSettings.MTU_PRESETS
+                    .indexOf(mtu)
+                    .coerceAtLeast(0)
+
+                pickOption(
+                    "MTU туннеля",
+                    options,
+                    selected
+                ) { which ->
+                    AppSettings.setMtu(
+                        this,
+                        AppSettings.MTU_PRESETS[which]
+                    )
+                }
+            }
+        )
+
+        root.space(10)
+
+        addSwitchSetting(
+            root,
+            Glyph.GLOBE,
+            "Обход локальных сетей",
+            "Локальные IP идут напрямую, мимо прокси",
+            AppSettings.bypassLan(this)
+        ) { value ->
+            AppSettings.setBypassLan(this, value)
+        }
+
+        root.space(10)
+
+        val strategy = AppSettings.domainStrategy(this)
+        val strategyValues = listOf(
+            AppSettings.STRATEGY_AUTO,
+            AppSettings.STRATEGY_AS_IS,
+            AppSettings.STRATEGY_IP_IF_NON_MATCH,
+            AppSettings.STRATEGY_IP_ON_DEMAND
+        )
+        val strategyLabels = listOf(
+            "Авто (как в профиле)",
+            "AsIs — без DNS-резолва",
+            "IPIfNonMatch — резолв при несовпадении",
+            "IPOnDemand — резолвить по требованию"
+        )
+        val strategyShort = when (strategy) {
+            AppSettings.STRATEGY_AS_IS -> "AsIs"
+            AppSettings.STRATEGY_IP_IF_NON_MATCH -> "IPIfNonMatch"
+            AppSettings.STRATEGY_IP_ON_DEMAND -> "IPOnDemand"
+            else -> "Авто"
+        }
+
+        root.addView(
+            settingRow(
+                Glyph.LIST,
+                "Стратегия доменов",
+                strategyShort
+            ) {
+                pickOption(
+                    "Стратегия доменов Xray",
+                    strategyLabels,
+                    strategyValues.indexOf(strategy).coerceAtLeast(0)
+                ) { which ->
+                    AppSettings.setDomainStrategy(
+                        this,
+                        strategyValues[which]
+                    )
+                }
+            }
+        )
+
+        root.space(10)
+
+        addSwitchSetting(
+            root,
+            Glyph.LAYERS,
+            "Mux (мультиплексирование)",
+            "Несколько соединений через один поток",
+            AppSettings.muxEnabled(this)
+        ) { value ->
+            AppSettings.setMuxEnabled(this, value)
+        }
+
+        root.space(10)
+
+        val muxConcurrency = AppSettings.muxConcurrency(this)
+        root.addView(
+            settingRow(
+                Glyph.LAYERS,
+                "Потоков Mux",
+                "$muxConcurrency одновременно"
+            ) {
+                val presets = AppSettings.MUX_CONCURRENCY_PRESETS
+                pickOption(
+                    "Потоки Mux",
+                    presets.map { it.toString() },
+                    presets.indexOf(muxConcurrency).coerceAtLeast(0)
+                ) { which ->
+                    AppSettings.setMuxConcurrency(
+                        this,
+                        presets[which]
+                    )
+                }
+            }
+        )
+
+        // ───────────── Серверы и списки ─────────────
+
+        root.addView(settingsSection("СЕРВЕРЫ И СПИСКИ"))
+
+        addSwitchSetting(
+            root,
+            Glyph.SERVER,
+            "Серверы на главном экране",
+            "Показывать быстрый список серверов",
+            AppSettings.showHomeServers(this)
+        ) { value ->
+            AppSettings.setShowHomeServers(this, value)
+            refreshProfiles()
+        }
+
+        root.space(10)
+
+        val homeLimit = AppSettings.homeServerLimit(this)
+        root.addView(
+            settingRow(
+                Glyph.LIST,
+                "Сколько серверов на главной",
+                if (homeLimit == 0) {
+                    "Все серверы"
+                } else {
+                    "$homeLimit серверов"
+                }
+            ) {
+                val presets = AppSettings.HOME_LIMIT_PRESETS
+                pickOption(
+                    "Серверов на главной",
+                    presets.map {
+                        if (it == 0) "Все" else it.toString()
+                    },
+                    presets.indexOf(homeLimit).coerceAtLeast(0)
+                ) { which ->
+                    AppSettings.setHomeServerLimit(
+                        this,
+                        presets[which]
+                    )
+                    refreshProfiles()
+                }
+            }
+        )
+
+        root.space(10)
+
+        addSwitchSetting(
+            root,
+            Glyph.GAUGE,
+            "Показывать задержку",
+            "Результаты пинга в списках серверов",
+            AppSettings.showPingInList(this)
+        ) { value ->
+            AppSettings.setShowPingInList(this, value)
+            refreshProfiles()
+        }
+
+        root.space(10)
+
+        addSwitchSetting(
+            root,
+            Glyph.LIST,
+            "Компактный список",
+            "Меньше отступов, без адреса под именем",
+            AppSettings.compactServerList(this)
+        ) { value ->
+            AppSettings.setCompactServerList(this, value)
+            refreshProfiles()
+        }
+
+        root.space(10)
+
+        val sortMode = AppSettings.sortMode(this)
+        val sortLabels = listOf(
+            "По умолчанию (как в подписке)",
+            "По имени",
+            "По пингу"
+        )
+        val sortValues = listOf(
+            AppSettings.SORT_DEFAULT,
+            AppSettings.SORT_NAME,
+            AppSettings.SORT_PING
+        )
+        val sortShort = when (sortMode) {
+            AppSettings.SORT_NAME -> "По имени"
+            AppSettings.SORT_PING -> "По пингу"
+            else -> "По умолчанию"
+        }
+
+        root.addView(
+            settingRow(
+                Glyph.REFRESH,
+                "Сортировка серверов",
+                sortShort
+            ) {
+                pickOption(
+                    "Сортировка серверов",
+                    sortLabels,
+                    sortValues.indexOf(sortMode).coerceAtLeast(0)
+                ) { which ->
+                    AppSettings.setSortMode(
+                        this,
+                        sortValues[which]
+                    )
+                    refreshProfiles()
+                }
+            }
+        )
+
+        // ───────────── Интерфейс ─────────────
+
+        root.addView(settingsSection("ИНТЕРФЕЙС"))
+
+        addSwitchSetting(
+            root,
+            Glyph.GEAR,
+            "Вибрация при нажатии",
+            "Короткий отклик при касании",
+            AppSettings.hapticFeedback(this)
+        ) { value ->
+            AppSettings.setHapticFeedback(this, value)
+        }
+
+        root.space(10)
+
+        addSwitchSetting(
+            root,
+            Glyph.POWER,
+            "Анимации интерфейса",
+            "Вращение кнопки подключения и переходы",
+            AppSettings.animationsEnabled(this)
+        ) { value ->
+            AppSettings.setAnimationsEnabled(this, value)
+            updateConnectionUi()
+        }
+
+        // ───────────── Сеть и эмуляция ─────────────
+
+        root.addView(settingsSection("СЕТЬ И ЭМУЛЯЦИЯ"))
+
+        root.addView(
             settingRow(
                 Glyph.LAYERS,
                 "Раздельное туннелирование",
@@ -1798,16 +2523,16 @@ class MainActivity : Activity() {
             ) {
                 startActivity(
                     Intent(
-                        this@MainActivity,
+                        this,
                         SplitTunnelingActivity::class.java
                     )
                 )
             }
         )
 
-        space(10)
+        root.space(10)
 
-        addView(
+        root.addView(
             settingRow(
                 Glyph.GLOBE,
                 "Эмуляция клиента",
@@ -1815,38 +2540,26 @@ class MainActivity : Activity() {
             ) {
                 startActivity(
                     Intent(
-                        this@MainActivity,
+                        this,
                         NetworkToolsActivity::class.java
                     )
                 )
             }
         )
 
-        space(10)
+        root.space(10)
 
-        val switch = AppSwitch(this@MainActivity).apply {
-            isChecked = AutoConnect.enabled(this@MainActivity)
-
-            setOnCheckedChangeListener { _, value ->
-                AutoConnect.setEnabled(
-                    this@MainActivity,
-                    value
-                )
-            }
-        }
-
-        addView(
+        root.addView(
             settingRow(
-                Glyph.POWER,
-                "Автоподключение",
-                "Подключаться при запуске",
-                switch
+                Glyph.TRASH,
+                "Сбросить настройки",
+                "Оформление и параметры по умолчанию; серверы не удаляются"
             ) {
-                switch.toggle()
+                confirmResetSettings()
             }
         )
 
-        space(22)
+        root.space(22)
 
         val version = runCatching {
             packageManager
@@ -1854,7 +2567,7 @@ class MainActivity : Activity() {
                 .versionName
         }.getOrNull()
 
-        addView(
+        root.addView(
             text(
                 "WS Client · Xray core" +
                     if (version != null) " · v$version" else "",
@@ -1865,6 +2578,114 @@ class MainActivity : Activity() {
             },
             lp(MP, WC)
         )
+    }
+
+    private fun settingsSection(title: String) =
+        text(
+            title,
+            11f,
+            palette.muted,
+            true
+        ).apply {
+            letterSpacing = 0.08f
+            setPadding(0, dp(16), 0, dp(8))
+        }
+
+    private fun addSwitchSetting(
+        root: LinearLayout,
+        glyph: Glyph,
+        title: String,
+        sub: String,
+        checked: Boolean,
+        onChange: (Boolean) -> Unit
+    ) {
+        val switch = AppSwitch(this).apply {
+            isChecked = checked
+            setOnCheckedChangeListener { _, value ->
+                onChange(value)
+            }
+        }
+
+        root.addView(
+            settingRow(
+                glyph,
+                title,
+                sub,
+                switch
+            ) {
+                switch.toggle()
+            }
+        )
+    }
+
+    private fun pickOption(
+        title: String,
+        options: List<String>,
+        selectedIndex: Int,
+        onPick: (Int) -> Unit
+    ) {
+        AppDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(
+                options.toTypedArray(),
+                selectedIndex.coerceIn(-1, options.lastIndex)
+            ) { dialog, which ->
+                onPick(which)
+                dialog.dismiss()
+                rebuildSettingsPage()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showCustomDnsDialog() {
+        val input = AppInput.create(
+            this,
+            "Например: 1.1.1.1 или 2606:4700:4700::1111",
+            AppSettings.dnsServer(this)
+        )
+
+        AppDialog.Builder(this)
+            .setTitle("Свой DNS-сервер")
+            .setMessage("IP-адрес DNS, который будет выдан TUN-интерфейсу.")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val value = input.text.toString().trim()
+
+                if (!AppSettings.isValidIp(value)) {
+                    AppToast.show(
+                        this,
+                        "Укажи корректный IP-адрес DNS, например 1.1.1.1",
+                        true
+                    )
+                    return@setPositiveButton
+                }
+
+                AppSettings.setDnsServer(this, value)
+                rebuildSettingsPage()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun confirmResetSettings() {
+        AppDialog.Builder(this)
+            .setTitle("Сбросить настройки?")
+            .setMessage(
+                "Оформление, параметры подключения и переключатели " +
+                    "вернутся к значениям по умолчанию. Серверы, " +
+                    "подписки и эмуляция клиента не удаляются."
+            )
+            .setPositiveButton("Сбросить") { _, _ ->
+                AppSettings.resetAll(this)
+                AutoConnect.setEnabled(this, false)
+                Customization.resetAppearance(this)
+                AppToast.later("Настройки сброшены")
+                recreate()
+            }
+            .setNegativeButton("Отмена", null)
+            .danger()
+            .show()
     }
 
     private fun settingRow(
@@ -2032,9 +2853,12 @@ class MainActivity : Activity() {
         }
 
         try {
-            val parsed = if (text.startsWith("{")) {
+            val parsed = if (
+                text.startsWith("{") ||
+                text.startsWith("[")
+            ) {
                 LinkImportResult(
-                    listOf(ProfileCodec.parse(text)),
+                    XrayJsonSubscriptionParser.parse(text),
                     emptyList()
                 )
             } else {
@@ -2127,6 +2951,18 @@ class MainActivity : Activity() {
         panel.addView(
             titleInput,
             lp(MP, WC)
+        )
+
+        panel.addView(
+            TextView(this).apply {
+                text =
+                    "Можно указать обычную подписку: JSON, " +
+                        "список ссылок vless://, vmess://, trojan://, " +
+                        "ss://, hy2:// или base64 с ними."
+                textSize = 12f
+                setTextColor(palette.muted)
+                setPadding(0, dp(10), 0, 0)
+            }
         )
 
         panel.addView(
@@ -2595,39 +3431,54 @@ class MainActivity : Activity() {
 
         val title: String
         val description: String
-        val button: String
+        val caption: String
 
         when (connectionState) {
             VPNService.STATE_CONNECTING -> {
                 title = "Подключение…"
                 description =
                     message ?: "Подготавливаем VPN-туннель"
-                button = "ОТМЕНИТЬ"
+                caption = "Отменить"
             }
 
             VPNService.STATE_CONNECTED -> {
                 title = "Подключено"
                 description =
                     message ?: "Защищённое соединение активно"
-                button = "ОТКЛЮЧИТЬСЯ"
+                caption = "Отключиться"
             }
 
             VPNService.STATE_ERROR -> {
                 title = "Ошибка"
                 description =
                     message ?: "Не удалось запустить VPN"
-                button = "ПОПРОБОВАТЬ СНОВА"
+                caption = "Попробовать снова"
             }
 
             else -> {
                 title = "Отключено"
                 description =
-                    message ?: "Выбери сервер и нажми кнопку подключения"
-                button = "ПОДКЛЮЧИТЬСЯ"
+                    message ?: "Выбери сервер и нажми на кнопку питания"
+                caption = "Подключиться"
             }
         }
 
-        statusText.text = title
+        trafficHandler.removeCallbacks(connectingAnimator)
+
+        if (
+            connectionState == VPNService.STATE_CONNECTING &&
+            AppSettings.animationsEnabled(this)
+        ) {
+            connectingDots = 0
+            statusText.text = "Подключение"
+            trafficHandler.postDelayed(
+                connectingAnimator,
+                300L
+            )
+        } else {
+            statusText.text = title
+        }
+
         statusDescription.text = description
 
         statusDescription.setTextColor(
@@ -2638,12 +3489,22 @@ class MainActivity : Activity() {
             }
         )
 
-        connectButton.text = button
+        // Это просто подпись-подсказка под кнопкой питания,
+        // а не кликабельная кнопка.
+        connectButton.text = caption
+        connectButton.setTextColor(
+            when (connectionState) {
+                VPNService.STATE_CONNECTED -> RED
+                VPNService.STATE_CONNECTING -> accent
+                else -> palette.muted
+            }
+        )
 
         statusText.setTextColor(
             when (connectionState) {
                 VPNService.STATE_CONNECTED -> GREEN
                 VPNService.STATE_ERROR -> RED
+                VPNService.STATE_CONNECTING -> activeColor
                 else -> palette.foreground
             }
         )
@@ -2660,29 +3521,6 @@ class MainActivity : Activity() {
             Ui.withAlpha(ring, 14),
             connectionState == VPNService.STATE_CONNECTING
         )
-
-        val bg: Int
-        val fg: Int
-
-        when (connectionState) {
-            VPNService.STATE_CONNECTED -> {
-                bg = Ui.withAlpha(RED, 18)
-                fg = RED
-            }
-
-            VPNService.STATE_CONNECTING -> {
-                bg = inner
-                fg = palette.foreground
-            }
-
-            else -> {
-                bg = accent
-                fg = Color.WHITE
-            }
-        }
-
-        connectButton.background = rounded(bg, 16)
-        connectButton.setTextColor(fg)
 
         refreshTraffic()
     }
@@ -2790,7 +3628,10 @@ class MainActivity : Activity() {
                     palette.surface,
                     Customization.cardAlpha(this@MainActivity)
                 ),
-                radius
+                (
+                    Customization.cornerRadius(this@MainActivity) +
+                        radius - 22
+                    ).coerceIn(8, 42)
             )
 
             layoutParams = LinearLayout.LayoutParams(
