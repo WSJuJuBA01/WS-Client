@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
 import android.os.Build
@@ -528,32 +527,29 @@ class MainActivity : Activity() {
                 if (i == index) activeColor else palette.muted
             )
 
-            label.typeface = Typeface.create(
-                if (i == index) {
-                    "sans-serif-medium"
-                } else {
-                    "sans-serif"
-                },
-                Typeface.NORMAL
+            label.typeface = Ui.typefaceFor(
+                buttonStyle,
+                i == index
             )
         }
 
         navItems.forEachIndexed { i, item ->
             item.background =
                 if (i == index) {
-                    GradientDrawable().apply {
-                        setColor(
-                            Ui.withAlpha(
-                                accent,
-                                if (palette.isLight) 22 else 30
-                            )
-                        )
-                        cornerRadius = dp(30).toFloat()
-                        setStroke(
-                            dp(1),
-                            Ui.withAlpha(accent, 42)
-                        )
-                    }
+                    Ui.themeShape(
+                        this,
+                        buttonStyle,
+                        palette,
+                        accent,
+                        30f,
+                        Ui.mix(
+                            palette.surface,
+                            accent,
+                            0.18f
+                        ),
+                        border = true,
+                        selected = true
+                    )
                 } else {
                     null
                 }
@@ -1924,7 +1920,7 @@ class MainActivity : Activity() {
             GlyphView(
                 this,
                 Glyph.SERVER,
-                if (selected) GREEN else palette.foreground
+                if (selected) activeColor else palette.foreground
             ),
             lp(dp(22), dp(22))
         )
@@ -2021,19 +2017,37 @@ class MainActivity : Activity() {
         }
 
         // Отдельная кнопка проверки конкретного сервера.
+        val smallContent = Ui.buttonContentColor(
+            buttonStyle,
+            palette,
+            accent,
+            false,
+            palette.muted
+        )
+
         val pingButton = FrameLayout(this).apply {
             contentDescription =
                 "Проверить пинг сервера ${profile.name}"
+            background = Ui.buttonBackground(
+                this@MainActivity,
+                buttonStyle,
+                palette,
+                accent,
+                9f,
+                false,
+                inner,
+                accent
+            )
 
             addView(
                 GlyphView(
                     this@MainActivity,
                     Glyph.GAUGE,
-                    if (isPinging) activeColor else palette.muted
+                    if (isPinging) activeColor else smallContent
                 ),
                 FrameLayout.LayoutParams(
-                    dp(23),
-                    dp(23),
+                    dp(19),
+                    dp(19),
                     Gravity.CENTER
                 )
             )
@@ -2043,23 +2057,35 @@ class MainActivity : Activity() {
 
         row.addView(
             pingButton,
-            lp(dp(32), dp(32))
+            lp(dp(34), dp(34)).apply {
+                leftMargin = dp(3)
+            }
         )
 
         // Копирование одного сервера без открытия меню.
         val copyButton = FrameLayout(this).apply {
             contentDescription =
                 "Копировать конфигурацию сервера ${profile.name}"
+            background = Ui.buttonBackground(
+                this@MainActivity,
+                buttonStyle,
+                palette,
+                accent,
+                9f,
+                false,
+                inner,
+                accent
+            )
 
             addView(
                 GlyphView(
                     this@MainActivity,
                     Glyph.COPY,
-                    palette.muted
+                    smallContent
                 ),
                 FrameLayout.LayoutParams(
-                    dp(21),
-                    dp(21),
+                    dp(18),
+                    dp(18),
                     Gravity.CENTER
                 )
             )
@@ -2069,7 +2095,9 @@ class MainActivity : Activity() {
 
         row.addView(
             copyButton,
-            lp(dp(32), dp(32))
+            lp(dp(34), dp(34)).apply {
+                leftMargin = dp(3)
+            }
         )
 
         parent.addView(
@@ -3136,6 +3164,7 @@ class MainActivity : Activity() {
                         "список ссылок vless://, vmess://, trojan://, " +
                         "ss://, hy2:// или base64 с ними."
                 textSize = 12f
+                typeface = Ui.typefaceFor(buttonStyle, false)
                 setTextColor(palette.muted)
                 setPadding(0, dp(10), 0, 0)
             }
@@ -3146,10 +3175,7 @@ class MainActivity : Activity() {
                 text = "Настроить эмуляцию клиента →"
                 textSize = 13f
                 setTextColor(accent)
-                typeface = Typeface.create(
-                    "sans-serif-medium",
-                    Typeface.NORMAL
-                )
+                typeface = Ui.typefaceFor(buttonStyle, true)
 
                 setPadding(
                     0,
@@ -3859,14 +3885,7 @@ class MainActivity : Activity() {
             textSize = size
             setTextColor(color)
 
-            typeface = Typeface.create(
-                if (bold) {
-                    "sans-serif-medium"
-                } else {
-                    "sans-serif"
-                },
-                Typeface.NORMAL
-            )
+            typeface = Ui.typefaceFor(buttonStyle, bold)
 
             includeFontPadding = true
         }
@@ -3874,11 +3893,14 @@ class MainActivity : Activity() {
     private fun rounded(
         color: Int,
         radius: Int
-    ) =
-        GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
-        }
+    ) = Ui.themeShape(
+        this,
+        buttonStyle,
+        palette,
+        accent,
+        radius.toFloat(),
+        color
+    )
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
