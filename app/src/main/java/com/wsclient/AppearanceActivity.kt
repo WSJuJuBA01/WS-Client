@@ -23,7 +23,8 @@ class AppearanceActivity : Activity() {
         var wallpaper: Uri?,
         var dim: Int,
         var cardAlpha: Int,
-        var cornerRadius: Int
+        var cornerRadius: Int,
+        var buttonStyle: AppButtonStyle
     )
 
     private lateinit var root: LinearLayout
@@ -73,7 +74,10 @@ class AppearanceActivity : Activity() {
                     },
                 dim = savedInstanceState.getInt("draft_dim"),
                 cardAlpha = savedInstanceState.getInt("draft_card_alpha"),
-                cornerRadius = savedInstanceState.getInt("draft_corner")
+                cornerRadius = savedInstanceState.getInt("draft_corner"),
+                buttonStyle = AppButtonStyle.fromKey(
+                    savedInstanceState.getString("draft_button_style")
+                )
             )
         } else {
             val savedPalette = Customization.palette(this)
@@ -85,7 +89,8 @@ class AppearanceActivity : Activity() {
                 wallpaper = Customization.wallpaper(this),
                 dim = Customization.dim(this),
                 cardAlpha = Customization.cardAlpha(this),
-                cornerRadius = Customization.cornerRadius(this)
+                cornerRadius = Customization.cornerRadius(this),
+                buttonStyle = Customization.buttonStyle(this)
             )
         }
 
@@ -118,6 +123,7 @@ class AppearanceActivity : Activity() {
             outState.putInt("draft_dim", draft.dim)
             outState.putInt("draft_card_alpha", draft.cardAlpha)
             outState.putInt("draft_corner", draft.cornerRadius)
+            outState.putString("draft_button_style", draft.buttonStyle.key)
             outState.putInt(
                 "draft_scroll",
                 if (::scroll.isInitialized) {
@@ -152,7 +158,7 @@ class AppearanceActivity : Activity() {
 
         root.addView(
             label(
-                "Темы, акцент, обои и форма карточек — " +
+                "Темы, кнопки, акцент, обои и форма карточек — " +
                     "с живым предпросмотром до сохранения",
                 13,
                 false
@@ -170,7 +176,8 @@ class AppearanceActivity : Activity() {
                     "Переключить на светлую тему"
                 },
                 accent,
-                contrastColor(accent)
+                contrastColor(accent),
+                emphasized = true
             ) {
                 draft.dark = !draft.dark
                 rebuildUi()
@@ -184,6 +191,16 @@ class AppearanceActivity : Activity() {
 
         Customization.presets(draft.dark).forEach { preset ->
             root.addView(themeRow(preset))
+            root.addView(space(7))
+        }
+
+        // ───────────── Кнопки ─────────────
+
+        root.addView(space(14))
+        root.addView(sectionLabel("КНОПКИ"))
+
+        AppButtonStyle.values().forEach { style ->
+            root.addView(buttonStyleRow(style))
             root.addView(space(7))
         }
 
@@ -345,7 +362,8 @@ class AppearanceActivity : Activity() {
             action(
                 "Сохранить",
                 accent,
-                contrastColor(accent)
+                contrastColor(accent),
+                emphasized = true
             ) {
                 saveDraft()
             }
@@ -444,9 +462,25 @@ class AppearanceActivity : Activity() {
         sample.addView(
             label("Подключиться", 12, true).also {
                 it.gravity = Gravity.CENTER
-                it.setTextColor(contrastColor(a))
+                it.typeface = Ui.buttonTypeface(draft.buttonStyle)
+                it.setTextColor(
+                    Ui.buttonContentColor(
+                        draft.buttonStyle,
+                        p,
+                        a,
+                        true,
+                        contrastColor(a)
+                    )
+                )
                 it.setPadding(dp(11), dp(7), dp(11), dp(7))
-                it.background = rounded(a, 14)
+                it.background = Ui.buttonBackground(
+                    this@AppearanceActivity,
+                    draft.buttonStyle,
+                    p,
+                    a,
+                    14f,
+                    true
+                )
             }
         )
 
@@ -470,7 +504,8 @@ class AppearanceActivity : Activity() {
             previewMeta.text =
                 "Прозрачность ${draft.cardAlpha}% · " +
                     "скругление ${draft.cornerRadius} dp · " +
-                    "затемнение ${draft.dim}%"
+                    "затемнение ${draft.dim}% · " +
+                    "кнопки ${draft.buttonStyle.title}"
         }
 
         previewCard.invalidate()
@@ -524,6 +559,7 @@ class AppearanceActivity : Activity() {
         Customization.setDim(this, draft.dim)
         Customization.setCardAlpha(this, draft.cardAlpha)
         Customization.setCornerRadius(this, draft.cornerRadius)
+        Customization.setButtonStyle(this, draft.buttonStyle)
 
         scrollPosition = 0
         finish()
@@ -654,6 +690,12 @@ class AppearanceActivity : Activity() {
 
             setOnClickListener {
                 draft.family = preset.family
+
+                // Тема Sol's RNG сразу включает фирменные кнопки со скриншота.
+                if (preset.family == "solsrng") {
+                    draft.buttonStyle = AppButtonStyle.SOL_RNG
+                }
+
                 rebuildUi()
             }
         }
@@ -697,6 +739,109 @@ class AppearanceActivity : Activity() {
             )
         }
 
+        return row
+    }
+
+    private fun buttonStyleRow(style: AppButtonStyle): LinearLayout {
+        val p = palette
+        val a = accent
+        val selected = draft.buttonStyle == style
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+
+            background = GradientDrawable().apply {
+                setColor(
+                    if (selected) {
+                        Ui.mix(p.surface, a, 0.10f)
+                    } else {
+                        p.surface
+                    }
+                )
+                cornerRadius = dp(15).toFloat()
+
+                if (selected) {
+                    setStroke(dp(1), Ui.withAlpha(a, 70))
+                } else {
+                    setStroke(dp(1), Ui.withAlpha(p.foreground, 14))
+                }
+            }
+
+            isClickable = true
+            isFocusable = true
+            Ui.pressable(this)
+
+            setOnClickListener {
+                draft.buttonStyle = style
+                rebuildUi()
+            }
+        }
+
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, dp(10), 0)
+        }
+
+        texts.addView(
+            label(
+                if (selected) {
+                    "${style.title}  ✓"
+                } else {
+                    style.title
+                },
+                14,
+                selected
+            )
+        )
+
+        texts.addView(
+            label(style.description, 11, false).also {
+                it.setTextColor(p.muted)
+                it.setPadding(0, dp(3), 0, 0)
+            }
+        )
+
+        row.addView(
+            texts,
+            LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+
+        val sample = TextView(this).apply {
+            text = if (style == AppButtonStyle.SOL_RNG) {
+                "Roll"
+            } else {
+                "Кнопка"
+            }
+            textSize = 12f
+            gravity = Gravity.CENTER
+            typeface = Ui.buttonTypeface(style)
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+            setTextColor(
+                Ui.buttonContentColor(
+                    style,
+                    p,
+                    a,
+                    true,
+                    contrastColor(a)
+                )
+            )
+            background = Ui.buttonBackground(
+                this@AppearanceActivity,
+                style,
+                p,
+                a,
+                12f,
+                true
+            )
+        }
+
+        row.addView(sample)
         return row
     }
 
@@ -764,7 +909,7 @@ class AppearanceActivity : Activity() {
     }
 
     private fun applyPreviewBackground() {
-        scroll.setBackgroundColor(palette.background)
+        Ui.applyThemeBackground(scroll, palette)
         Customization.applyWallpaper(
             this,
             scroll,
@@ -831,18 +976,36 @@ class AppearanceActivity : Activity() {
         textValue: String,
         bg: Int,
         fg: Int,
+        emphasized: Boolean = false,
         click: () -> Unit
     ): TextView =
         label(textValue, 14, true).apply {
             gravity = Gravity.CENTER
-            setTextColor(fg)
+            typeface = Ui.buttonTypeface(draft.buttonStyle)
+            setTextColor(
+                Ui.buttonContentColor(
+                    draft.buttonStyle,
+                    palette,
+                    accent,
+                    emphasized,
+                    fg
+                )
+            )
             setPadding(
                 dp(15),
                 dp(14),
                 dp(15),
                 dp(14)
             )
-            background = rounded(bg, 14)
+            background = Ui.buttonBackground(
+                this@AppearanceActivity,
+                draft.buttonStyle,
+                palette,
+                accent,
+                14f,
+                emphasized,
+                bg
+            )
             isClickable = true
             isFocusable = true
             Ui.pressable(this)
