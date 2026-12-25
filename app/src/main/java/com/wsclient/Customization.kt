@@ -19,6 +19,7 @@ object Customization {
     private const val KEY_WALLPAPER = "appearance_wallpaper"
     private const val KEY_DIM = "appearance_wallpaper_dim"
     private const val KEY_CARD_ALPHA = "appearance_card_alpha"
+    private const val KEY_CORNER = "appearance_corner_radius"
 
     data class Palette(
         /** Например "midnight:dark" или "midnight:light". */
@@ -154,7 +155,260 @@ object Customization {
                 true
             ),
             defaultDark = false
+        ),
+        Theme(
+            "amoled",
+            dark = Palette(
+                "amoled:dark", "AMOLED",
+                Color.BLACK,
+                Color.rgb(17, 18, 21),
+                Color.rgb(245, 245, 247),
+                Color.rgb(142, 145, 156),
+                Color.rgb(138, 180, 248),
+                false
+            ),
+            light = Palette(
+                "amoled:light", "AMOLED",
+                Color.rgb(247, 248, 250),
+                Color.WHITE,
+                Color.rgb(20, 22, 26),
+                Color.rgb(107, 114, 128),
+                Color.rgb(37, 99, 235),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "sunset",
+            dark = Palette(
+                "sunset:dark", "Sunset",
+                Color.rgb(30, 16, 20),
+                Color.rgb(51, 32, 42),
+                Color.rgb(255, 241, 238),
+                Color.rgb(192, 162, 168),
+                Color.rgb(251, 113, 133),
+                false
+            ),
+            light = Palette(
+                "sunset:light", "Sunset",
+                Color.rgb(255, 244, 240),
+                Color.WHITE,
+                Color.rgb(58, 29, 37),
+                Color.rgb(162, 123, 132),
+                Color.rgb(225, 29, 72),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "nord",
+            dark = Palette(
+                "nord:dark", "Nord",
+                Color.rgb(46, 52, 64),
+                Color.rgb(59, 66, 82),
+                Color.rgb(236, 239, 244),
+                Color.rgb(160, 174, 192),
+                Color.rgb(136, 192, 208),
+                false
+            ),
+            light = Palette(
+                "nord:light", "Nord",
+                Color.rgb(236, 239, 244),
+                Color.WHITE,
+                Color.rgb(46, 52, 64),
+                Color.rgb(110, 122, 143),
+                Color.rgb(94, 129, 172),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "dracula",
+            dark = Palette(
+                "dracula:dark", "Dracula",
+                Color.rgb(40, 42, 54),
+                Color.rgb(56, 58, 74),
+                Color.rgb(248, 248, 242),
+                Color.rgb(176, 176, 196),
+                Color.rgb(189, 147, 249),
+                false
+            ),
+            light = Palette(
+                "dracula:light", "Dracula",
+                Color.rgb(247, 245, 255),
+                Color.WHITE,
+                Color.rgb(43, 42, 58),
+                Color.rgb(126, 122, 152),
+                Color.rgb(139, 92, 246),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "sakura",
+            dark = Palette(
+                "sakura:dark", "Sakura",
+                Color.rgb(36, 26, 34),
+                Color.rgb(58, 42, 54),
+                Color.rgb(255, 240, 246),
+                Color.rgb(199, 168, 186),
+                Color.rgb(244, 114, 182),
+                false
+            ),
+            light = Palette(
+                "sakura:light", "Sakura",
+                Color.rgb(255, 240, 246),
+                Color.WHITE,
+                Color.rgb(58, 30, 45),
+                Color.rgb(166, 122, 145),
+                Color.rgb(219, 39, 119),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "matrix",
+            dark = Palette(
+                "matrix:dark", "Matrix",
+                Color.rgb(7, 17, 10),
+                Color.rgb(15, 32, 20),
+                Color.rgb(232, 255, 233),
+                Color.rgb(138, 181, 150),
+                Color.rgb(34, 197, 94),
+                false
+            ),
+            light = Palette(
+                "matrix:light", "Matrix",
+                Color.rgb(240, 251, 242),
+                Color.WHITE,
+                Color.rgb(14, 36, 21),
+                Color.rgb(95, 132, 108),
+                Color.rgb(21, 128, 61),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "sand",
+            dark = Palette(
+                "sand:dark", "Sand",
+                Color.rgb(29, 26, 21),
+                Color.rgb(45, 40, 32),
+                Color.rgb(245, 239, 227),
+                Color.rgb(181, 169, 147),
+                Color.rgb(212, 163, 115),
+                false
+            ),
+            light = Palette(
+                "sand:light", "Sand",
+                Color.rgb(250, 245, 234),
+                Color.WHITE,
+                Color.rgb(45, 38, 26),
+                Color.rgb(138, 125, 102),
+                Color.rgb(180, 83, 9),
+                true
+            ),
+            defaultDark = false
+        ),
+        Theme(
+            "violet",
+            dark = Palette(
+                "violet:dark", "Violet",
+                Color.rgb(23, 18, 38),
+                Color.rgb(38, 30, 63),
+                Color.rgb(243, 238, 255),
+                Color.rgb(168, 155, 199),
+                Color.rgb(139, 92, 246),
+                false
+            ),
+            light = Palette(
+                "violet:light", "Violet",
+                Color.rgb(245, 240, 255),
+                Color.WHITE,
+                Color.rgb(36, 26, 64),
+                Color.rgb(125, 111, 158),
+                Color.rgb(124, 58, 237),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "crimson",
+            dark = Palette(
+                "crimson:dark", "Crimson",
+                Color.rgb(26, 14, 16),
+                Color.rgb(46, 24, 28),
+                Color.rgb(255, 238, 240),
+                Color.rgb(192, 154, 159),
+                Color.rgb(239, 68, 68),
+                false
+            ),
+            light = Palette(
+                "crimson:light", "Crimson",
+                Color.rgb(255, 242, 242),
+                Color.WHITE,
+                Color.rgb(52, 22, 26),
+                Color.rgb(155, 115, 121),
+                Color.rgb(220, 38, 38),
+                true
+            ),
+            defaultDark = true
+        ),
+        Theme(
+            "mint",
+            dark = Palette(
+                "mint:dark", "Mint",
+                Color.rgb(12, 27, 27),
+                Color.rgb(23, 48, 48),
+                Color.rgb(235, 255, 252),
+                Color.rgb(147, 189, 184),
+                Color.rgb(45, 212, 191),
+                false
+            ),
+            light = Palette(
+                "mint:light", "Mint",
+                Color.rgb(238, 251, 249),
+                Color.WHITE,
+                Color.rgb(17, 48, 46),
+                Color.rgb(106, 153, 148),
+                Color.rgb(13, 148, 136),
+                true
+            ),
+            defaultDark = true
         )
+    )
+
+    /** Готовая палитра акцентных цветов для экрана кастомизации. */
+    data class AccentColor(
+        val name: String,
+        val color: Int
+    )
+
+    val ACCENT_PALETTE: List<AccentColor> = listOf(
+        AccentColor("Небесный", Color.rgb(96, 165, 250)),
+        AccentColor("Синий", Color.rgb(59, 130, 246)),
+        AccentColor("Индиго", Color.rgb(99, 102, 241)),
+        AccentColor("Фиолетовый", Color.rgb(139, 92, 246)),
+        AccentColor("Пурпурный", Color.rgb(168, 85, 247)),
+        AccentColor("Фуксия", Color.rgb(217, 70, 239)),
+        AccentColor("Розовый", Color.rgb(236, 72, 153)),
+        AccentColor("Малина", Color.rgb(244, 63, 94)),
+        AccentColor("Красный", Color.rgb(239, 68, 68)),
+        AccentColor("Оранжевый", Color.rgb(249, 115, 22)),
+        AccentColor("Янтарь", Color.rgb(245, 158, 11)),
+        AccentColor("Жёлтый", Color.rgb(234, 179, 8)),
+        AccentColor("Лайм", Color.rgb(163, 230, 53)),
+        AccentColor("Зелёный", Color.rgb(34, 197, 94)),
+        AccentColor("Изумруд", Color.rgb(16, 185, 129)),
+        AccentColor("Бирюза", Color.rgb(20, 184, 166)),
+        AccentColor("Циан", Color.rgb(6, 182, 212)),
+        AccentColor("Голубой", Color.rgb(14, 165, 233)),
+        AccentColor("Коралл", Color.rgb(251, 146, 60)),
+        AccentColor("Роза", Color.rgb(251, 113, 133)),
+        AccentColor("Лаванда", Color.rgb(167, 139, 250)),
+        AccentColor("Сланец", Color.rgb(100, 116, 139)),
+        AccentColor("Серый", Color.rgb(148, 163, 184)),
+        AccentColor("Графит", Color.rgb(71, 85, 105))
     )
 
     /** Список тем для выбора, показанных в текущем (тёмном или светлом) варианте. */
@@ -286,6 +540,42 @@ object Customization {
         prefs(context).edit()
             .putInt(KEY_CARD_ALPHA, value.coerceIn(45, 100))
             .apply()
+    }
+
+    /** Базовое скругление карточек: 12..34 dp. */
+    fun cornerRadius(context: Context): Int =
+        prefs(context)
+            .getInt(KEY_CORNER, 22)
+            .coerceIn(12, 34)
+
+    fun setCornerRadius(context: Context, value: Int) {
+        prefs(context).edit()
+            .putInt(KEY_CORNER, value.coerceIn(12, 34))
+            .apply()
+    }
+
+    fun resetAppearance(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_PRESET)
+            .remove(KEY_PASTEL)
+            .remove(KEY_DARK)
+            .remove(KEY_ACCENT)
+            .remove(KEY_WALLPAPER)
+            .remove(KEY_DIM)
+            .remove(KEY_CARD_ALPHA)
+            .remove(KEY_CORNER)
+            .apply()
+    }
+
+    /** Название ближайшего готового акцента или HEX для произвольного цвета. */
+    fun accentName(context: Context, color: Int): String {
+        val cleaned = 0xFFFFFF and color
+        for (item in ACCENT_PALETTE) {
+            if ((0xFFFFFF and item.color) == cleaned) {
+                return item.name
+            }
+        }
+        return String.format("#%06X", cleaned)
     }
 
     /** Applies a downsampled wallpaper to avoid decoding multi-megapixel images at full size. */
