@@ -3,7 +3,6 @@ package com.wsclient
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -213,11 +212,15 @@ class AppearanceActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                setColor(Ui.withAlpha(p.surface, draft.cardAlpha))
-                cornerRadius = dp(draft.cornerRadius).toFloat()
-                setStroke(dp(1), Ui.withAlpha(p.foreground, 14))
-            }
+            background = Ui.themeShape(
+                this@AppearanceActivity,
+                draft.buttonStyle,
+                p,
+                accent,
+                draft.cornerRadius.toFloat(),
+                Ui.withAlpha(p.surface, draft.cardAlpha),
+                border = true
+            )
         }
 
         preview.addView(
@@ -494,11 +497,15 @@ class AppearanceActivity : Activity() {
 
         val p = palette
 
-        previewCard.background = GradientDrawable().apply {
-            setColor(Ui.withAlpha(p.surface, draft.cardAlpha))
-            cornerRadius = dp(draft.cornerRadius).toFloat()
-            setStroke(dp(1), Ui.withAlpha(p.foreground, 16))
-        }
+        previewCard.background = Ui.themeShape(
+            this,
+            draft.buttonStyle,
+            p,
+            accent,
+            draft.cornerRadius.toFloat(),
+            Ui.withAlpha(p.surface, draft.cardAlpha),
+            border = true
+        )
 
         if (::previewMeta.isInitialized) {
             previewMeta.text =
@@ -600,16 +607,24 @@ class AppearanceActivity : Activity() {
 
                 val circle = View(this).apply {
                     background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
+                        shape = if (draft.buttonStyle == AppButtonStyle.SOL_RNG) {
+                            GradientDrawable.RECTANGLE
+                        } else {
+                            GradientDrawable.OVAL
+                        }
                         setColor(item.color)
 
-                        if (selected) {
+                        if (draft.buttonStyle == AppButtonStyle.SOL_RNG) {
+                            cornerRadius = dp(2).toFloat()
+                        }
+
+                        if (selected || draft.buttonStyle == AppButtonStyle.SOL_RNG) {
                             setStroke(
-                                dp(2),
-                                if (palette.isLight) {
-                                    palette.foreground
-                                } else {
-                                    Color.WHITE
+                                dp(if (selected) 2 else 1),
+                                when {
+                                    selected && palette.isLight -> palette.foreground
+                                    selected -> Color.WHITE
+                                    else -> Ui.withAlpha(palette.foreground, 50)
                                 }
                             )
                         }
@@ -669,20 +684,20 @@ class AppearanceActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
 
-            background = GradientDrawable().apply {
-                setColor(
-                    if (selected) {
-                        Ui.mix(palette.surface, a, 0.10f)
-                    } else {
-                        palette.surface
-                    }
-                )
-                cornerRadius = dp(15).toFloat()
-
+            background = Ui.themeShape(
+                this@AppearanceActivity,
+                draft.buttonStyle,
+                palette,
+                a,
+                15f,
                 if (selected) {
-                    setStroke(dp(1), Ui.withAlpha(a, 70))
-                }
-            }
+                    Ui.mix(palette.surface, a, 0.10f)
+                } else {
+                    palette.surface
+                },
+                border = true,
+                selected = selected
+            )
 
             isClickable = true
             isFocusable = true
@@ -752,22 +767,20 @@ class AppearanceActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(11), dp(12), dp(11))
 
-            background = GradientDrawable().apply {
-                setColor(
-                    if (selected) {
-                        Ui.mix(p.surface, a, 0.10f)
-                    } else {
-                        p.surface
-                    }
-                )
-                cornerRadius = dp(15).toFloat()
-
+            background = Ui.themeShape(
+                this@AppearanceActivity,
+                draft.buttonStyle,
+                p,
+                a,
+                15f,
                 if (selected) {
-                    setStroke(dp(1), Ui.withAlpha(a, 70))
+                    Ui.mix(p.surface, a, 0.10f)
                 } else {
-                    setStroke(dp(1), Ui.withAlpha(p.foreground, 14))
-                }
-            }
+                    p.surface
+                },
+                border = true,
+                selected = selected
+            )
 
             isClickable = true
             isFocusable = true
@@ -852,10 +865,18 @@ class AppearanceActivity : Activity() {
             String.format(
                 "#%06X",
                 0xFFFFFF and accent
-            )
+            ),
+            style = draft.buttonStyle,
+            paletteOverride = palette,
+            accentOverride = accent
         )
 
-        AppDialog.Builder(this)
+        AppDialog.Builder(
+            this,
+            paletteOverride = palette,
+            accentOverride = accent,
+            styleOverride = draft.buttonStyle
+        )
             .setTitle("Акцентный цвет")
             .setMessage("Введи цвет в формате HEX, например #6688FF.")
             .setView(input)
@@ -868,7 +889,10 @@ class AppearanceActivity : Activity() {
                     AppToast.show(
                         this,
                         "Нужен HEX-цвет, например #6688FF",
-                        true
+                        true,
+                        paletteOverride = palette,
+                        accentOverride = accent,
+                        styleOverride = draft.buttonStyle
                     )
                 } else {
                     draft.accentOverride = color
@@ -899,7 +923,15 @@ class AppearanceActivity : Activity() {
 
         block.addView(caption)
         block.addView(
-            AppSlider(this, min, max, value) { v ->
+            AppSlider(
+                this,
+                min,
+                max,
+                value,
+                draft.buttonStyle,
+                paletteOverride = palette,
+                accentOverride = accent
+            ) { v ->
                 caption.text = "$title: $v$suffix"
                 onChanged(v)
             }
@@ -943,7 +975,10 @@ class AppearanceActivity : Activity() {
             AppToast.show(
                 this,
                 "Не удалось сохранить доступ к изображению: ${e.message}",
-                true
+                true,
+                paletteOverride = palette,
+                accentOverride = accent,
+                styleOverride = draft.buttonStyle
             )
         }
     }
@@ -957,11 +992,7 @@ class AppearanceActivity : Activity() {
             text = textValue
             textSize = size.toFloat()
             setTextColor(palette.foreground)
-            typeface = if (bold) {
-                Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            } else {
-                Typeface.DEFAULT
-            }
+            typeface = Ui.typefaceFor(draft.buttonStyle, bold)
             includeFontPadding = true
         }
 
@@ -1014,9 +1045,27 @@ class AppearanceActivity : Activity() {
 
     private fun dot(color: Int, size: Int): View =
         View(this).apply {
+            val style = draft.buttonStyle
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
+                shape = if (style == AppButtonStyle.SOL_RNG) {
+                    GradientDrawable.RECTANGLE
+                } else {
+                    GradientDrawable.OVAL
+                }
                 setColor(color)
+
+                if (style == AppButtonStyle.SOL_RNG) {
+                    cornerRadius = dp(2).toFloat()
+                    setStroke(
+                        dp(1),
+                        Ui.withAlpha(palette.foreground, 75)
+                    )
+                } else if (style == AppButtonStyle.GLASS) {
+                    setStroke(
+                        dp(1),
+                        Ui.withAlpha(palette.foreground, 55)
+                    )
+                }
             }
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
         }
@@ -1033,15 +1082,6 @@ class AppearanceActivity : Activity() {
             Color.WHITE
         }
     }
-
-    private fun rounded(
-        color: Int,
-        radius: Int
-    ): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
-        }
 
     private fun space(height: Int): View =
         View(this).apply {
