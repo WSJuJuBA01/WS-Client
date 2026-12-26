@@ -3,23 +3,57 @@ package com.wsclient
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 object ProfileStore {
     private const val PREFS_NAME = "ws_profiles"
     private const val KEY_PROFILES = "profiles"
 
+    /**
+     * Ключ соединения не зависит от порядка ключей в JSON и от id/name.
+     * Считается один раз при разборе/сравнении, чтобы не нормализовать
+     * и не сортировать JSON повторно на каждую пару профилей.
+     */
+    internal data class ConnectionKey(
+        val protocol: String,
+        val address: String,
+        val port: Int,
+        val config: String
+    )
+
+    private var cachedRaw: String? = null
+    private var cachedProfiles: List<ServerProfile> = emptyList()
+
     @Synchronized
     fun getAll(context: Context): List<ServerProfile> {
-        val raw = context.getSharedPreferences(
+        val prefs = context.getSharedPreferences(
             PREFS_NAME,
             Context.MODE_PRIVATE
-        ).getString(KEY_PROFILES, null) ?: return emptyList()
+        )
+        val raw = prefs.getString(KEY_PROFILES, null)
+
+        if (raw == null) {
+            cachedRaw = null
+            cachedProfiles = emptyList()
+            return emptyList()
+        }
+
+        // Повторные чтения (обновление UI, пинг, импорт) не должны заново
+        // разбирать и нормализовать весь JSON-массив.
+        if (raw == cachedRaw) return cachedProfiles
 
         val array = runCatching {
             JSONArray(raw)
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull()
+
+        if (array == null) {
+            cachedRaw = raw
+            cachedProfiles = emptyList()
+            return emptyList()
+        }
 
         val result = mutableListOf<ServerProfile>()
+        val seen = HashSet<ConnectionKey>()
 
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
@@ -27,11 +61,13 @@ object ProfileStore {
                 decode(item)
             }.getOrNull() ?: continue
 
-            if (result.none { sameConnection(it, profile) }) {
+            if (seen.add(normalizedKey(profile))) {
                 result += profile
             }
         }
 
+        cachedRaw = raw
+        cachedProfiles = result
         return result
     }
 
@@ -41,20 +77,21 @@ object ProfileStore {
         profile: ServerProfile
     ): ServerProfile {
         val profiles = getAll(context).toMutableList()
+        val indexByKey = buildIndex(profiles)
 
-        val index = profiles.indexOfFirst {
-            sameConnection(it, profile)
-        }
+        val key = connectionKey(profile)
+        val index = indexByKey[key]
 
-        val stored = if (index >= 0) {
+        val stored = if (index != null) {
             profile.copy(id = profiles[index].id)
         } else {
             profile
         }
 
-        if (index >= 0) {
+        if (index != null) {
             profiles[index] = stored
         } else {
+            indexByKey[key] = profiles.size
             profiles += stored
         }
 
@@ -70,17 +107,18 @@ object ProfileStore {
         if (incoming.isEmpty()) return
 
         val profiles = getAll(context).toMutableList()
+        val indexByKey = buildIndex(profiles)
 
         incoming.forEach { candidate ->
-            val index = profiles.indexOfFirst {
-                sameConnection(it, candidate)
-            }
+            val key = connectionKey(candidate)
+            val index = indexByKey[key]
 
-            if (index >= 0) {
+            if (index != null) {
                 profiles[index] = candidate.copy(
                     id = profiles[index].id
                 )
             } else {
+                indexByKey[key] = profiles.size
                 profiles += candidate
             }
         }
@@ -113,36 +151,88 @@ object ProfileStore {
         a.protocol.equals(b.protocol, true) &&
             a.address.equals(b.address, true) &&
             a.port == b.port &&
-            canonicalJson(
-                XraySchema.normalizeConfig(a.config)
-            ) == canonicalJson(
-                XraySchema.normalizeConfig(b.config)
-            )
+            run {
+                val rawA = a.config.toString()
+                val rawB = b.config.toString()
 
-    private fun canonicalJson(value: JSONObject): String {
-        fun canonical(v: Any?): String =
-            when (v) {
-                is JSONObject -> v.keys()
+                rawA == rawB ||
+                    canonicalJson(
+                        XraySchema.normalizeConfig(a.config)
+                    ) == canonicalJson(
+                        XraySchema.normalizeConfig(b.config)
+                    )
+            }
+
+    /** Ключ соединения для произвольного профиля (конфиг нормализуется). */
+    internal fun connectionKey(profile: ServerProfile): ConnectionKey =
+        ConnectionKey(
+            profile.protocol.lowercase(Locale.ROOT),
+            profile.address.lowercase(Locale.ROOT),
+            profile.port,
+            canonicalJson(XraySchema.normalizeConfig(profile.config))
+        )
+
+    /**
+     * Ключ для профиля из [getAll] или [save]: его конфиг уже нормализован.
+     */
+    internal fun storedConnectionKey(
+        profile: ServerProfile
+    ): ConnectionKey = normalizedKey(profile)
+
+    private fun normalizedKey(profile: ServerProfile): ConnectionKey =
+        ConnectionKey(
+            profile.protocol.lowercase(Locale.ROOT),
+            profile.address.lowercase(Locale.ROOT),
+            profile.port,
+            canonicalJson(profile.config)
+        )
+
+    private fun buildIndex(
+        profiles: List<ServerProfile>
+    ): HashMap<ConnectionKey, Int> {
+        val indexByKey = HashMap<ConnectionKey, Int>(profiles.size * 2 + 1)
+        profiles.forEachIndexed { index, profile ->
+            indexByKey[normalizedKey(profile)] = index
+        }
+        return indexByKey
+    }
+
+    private fun canonicalJson(value: JSONObject): String =
+        StringBuilder().also { appendCanonical(it, value) }.toString()
+
+    private fun appendCanonical(
+        out: StringBuilder,
+        value: Any?
+    ) {
+        when (value) {
+            is JSONObject -> {
+                out.append('{')
+                val keys = value.keys()
                     .asSequence()
                     .toList()
                     .sorted()
-                    .joinToString(",", "{", "}") { key ->
-                        JSONObject.quote(key) +
-                            ":" +
-                            canonical(v.opt(key))
-                    }
-
-                is JSONArray -> (0 until v.length())
-                    .joinToString(",", "[", "]") {
-                        canonical(v.opt(it))
-                    }
-
-                JSONObject.NULL -> "null"
-                is String -> JSONObject.quote(v)
-                else -> v.toString()
+                keys.forEachIndexed { index, key ->
+                    if (index > 0) out.append(',')
+                    out.append(JSONObject.quote(key))
+                    out.append(':')
+                    appendCanonical(out, value.opt(key))
+                }
+                out.append('}')
             }
 
-        return canonical(value)
+            is JSONArray -> {
+                out.append('[')
+                for (index in 0 until value.length()) {
+                    if (index > 0) out.append(',')
+                    appendCanonical(out, value.opt(index))
+                }
+                out.append(']')
+            }
+
+            null, JSONObject.NULL -> out.append("null")
+            is String -> out.append(JSONObject.quote(value))
+            else -> out.append(value.toString())
+        }
     }
 
     private fun decode(item: JSONObject): ServerProfile {
@@ -179,9 +269,15 @@ object ProfileStore {
         context: Context,
         profiles: List<ServerProfile>
     ) {
+        val storedProfiles = profiles.map { profile ->
+            profile.copy(
+                config = XraySchema.normalizeConfig(profile.config)
+            )
+        }
+
         val array = JSONArray()
 
-        profiles.forEach { p ->
+        storedProfiles.forEach { p ->
             array.put(
                 JSONObject().apply {
                     put("id", p.id)
@@ -190,19 +286,21 @@ object ProfileStore {
                     put("address", p.address)
                     put("port", p.port)
                     put("rawLink", p.rawLink)
-                    put(
-                        "config",
-                        XraySchema.normalizeConfig(p.config)
-                    )
+                    put("config", p.config)
                 }
             )
         }
+
+        val raw = array.toString()
 
         context.getSharedPreferences(
             PREFS_NAME,
             Context.MODE_PRIVATE
         ).edit()
-            .putString(KEY_PROFILES, array.toString())
+            .putString(KEY_PROFILES, raw)
             .apply()
+
+        cachedRaw = raw
+        cachedProfiles = storedProfiles
     }
 }
