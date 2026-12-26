@@ -98,6 +98,23 @@ class MainActivity : Activity() {
     private val pingingIds =
         ConcurrentHashMap.newKeySet<String>()
 
+    private data class PingBinding(
+        val view: TextView,
+        val fallback: String
+    )
+
+    // Ссылки только на текстовые метки пинга, чтобы обновлять их без
+    // пересоздания карточек и строк списка.
+    private val homePingViews =
+        HashMap<String, MutableList<PingBinding>>()
+    private val serverPingViews =
+        HashMap<String, MutableList<PingBinding>>()
+
+    // Скрытые вкладки не пересобираем на каждом обновлении — помечаем
+    // «грязными» и строим один раз при открытии.
+    private var homeServersDirty = true
+    private var serversDirty = true
+
     // Подписки, которые обновляются в данный момент.
     private val refreshingSubscriptionIds =
         ConcurrentHashMap.newKeySet<String>()
@@ -556,7 +573,10 @@ class MainActivity : Activity() {
         }
 
         if (index == 0) {
+            if (homeServersDirty) refreshVisibleTab()
             updateConnectionUi()
+        } else if (index == 1 && serversDirty) {
+            refreshVisibleTab()
         }
     }
 
@@ -980,12 +1000,9 @@ class MainActivity : Activity() {
         addView(serversList)
     }
 
-    private fun refreshProfiles() {
-        if (!::serversList.isInitialized) return
-
-        val profiles = ProfileStore.getAll(this)
-        val groups = SubscriptionStore.all(this)
-
+    private fun resolveSelectedId(
+        profiles: List<ServerProfile>
+    ) {
         if (
             selectedId == null ||
             profiles.none { it.id == selectedId }
@@ -999,9 +1016,62 @@ class MainActivity : Activity() {
                 profiles.firstOrNull { it.id == saved }?.id
                     ?: profiles.firstOrNull()?.id
         }
+    }
+
+    private fun refreshProfiles() {
+        if (!::serversList.isInitialized) return
+
+        val profiles = ProfileStore.getAll(this)
+        val groups = SubscriptionStore.all(this)
+        resolveSelectedId(profiles)
 
         refreshHomeServer(profiles, groups)
-        refreshHomeServers(profiles, groups)
+
+        if (lastTab == 0 && ::homeServersList.isInitialized) {
+            refreshHomeServers(profiles, groups)
+            homeServersDirty = false
+        } else {
+            homeServersDirty = true
+        }
+
+        if (lastTab == 1) {
+            refreshServersList(profiles, groups)
+            serversDirty = false
+        } else {
+            serversDirty = true
+        }
+    }
+
+    /**
+     * Обновление при переключении на вкладку, которая была скрыта.
+     * Не помечает вторую вкладку грязной, чтобы не пересобирать списки
+     * туда-обратно при каждом переключении.
+     */
+    private fun refreshVisibleTab() {
+        if (!::serversList.isInitialized) return
+
+        val profiles = ProfileStore.getAll(this)
+        val groups = SubscriptionStore.all(this)
+        resolveSelectedId(profiles)
+
+        refreshHomeServer(profiles, groups)
+
+        if (lastTab == 0 && ::homeServersList.isInitialized) {
+            refreshHomeServers(profiles, groups)
+            homeServersDirty = false
+        } else if (lastTab == 1) {
+            refreshServersList(profiles, groups)
+            serversDirty = false
+        }
+    }
+
+    private fun refreshServersList(
+        profiles: List<ServerProfile>,
+        groups: List<SubscriptionGroup>
+    ) {
+        if (!::serversList.isInitialized) return
+
+        serverPingViews.clear()
         serversList.removeAllViews()
 
         if (profiles.isEmpty()) {
@@ -1106,6 +1176,7 @@ class MainActivity : Activity() {
             if (show) View.VISIBLE else View.GONE
 
         homeServersList.removeAllViews()
+        homePingViews.clear()
 
         if (::homeSubscriptionActions.isInitialized) {
             homeSubscriptionActions.removeAllViews()
@@ -1357,44 +1428,26 @@ class MainActivity : Activity() {
             )
         }
 
-        val ping = pingResults[profile.id]
-        val isPinging = profile.id in pingingIds
-
         val showPing =
             showPingAlways || AppSettings.showPingInList(this)
+        val fallback = if (showPingAlways) "—" else ""
+        val display = pingDisplay(profile.id, fallback)
 
-        val label = if (isPinging) {
-            "…"
-        } else {
-            ping?.let { value ->
-                if (value < 0L) "ошибка" else "$value мс"
-            } ?: if (showPingAlways) "—" else ""
-        }
-
-        if (showPing && label.isNotEmpty()) {
-            val color = if (isPinging) {
-                palette.muted
-            } else {
-                ping?.let { value ->
-                    when {
-                        value < 0L -> RED
-                        value < 250L -> GREEN
-                        value < 600L -> AMBER
-                        else -> RED
-                    }
-                } ?: palette.muted
+        if (showPing && display != null) {
+            val (label, color) = display
+            val pingView = text(
+                label,
+                11f,
+                color,
+                true
+            ).apply {
+                setPadding(dp(6), 0, 0, 0)
             }
 
-            row.addView(
-                text(
-                    label,
-                    11f,
-                    color,
-                    true
-                ).apply {
-                    setPadding(dp(6), 0, 0, 0)
-                }
-            )
+            row.addView(pingView)
+            homePingViews.getOrPut(profile.id) {
+                ArrayList(1)
+            }.add(PingBinding(pingView, fallback))
         }
 
         parent.addView(
@@ -1969,50 +2022,29 @@ class MainActivity : Activity() {
             )
         }
 
-        val isPinging = profile.id in pingingIds
-        val pingResult = pingResults[profile.id]
+        if (AppSettings.showPingInList(this)) {
+            val display = pingDisplay(profile.id, "")
 
-        if (
-            AppSettings.showPingInList(this) &&
-            (isPinging || pingResult != null)
-        ) {
-            val pingLabel = if (isPinging) {
-                "…"
-            } else {
-                pingResult?.let { value ->
-                    if (value < 0L) "ошибка" else "$value мс"
-                }.orEmpty()
-            }
-
-            if (pingLabel.isNotEmpty()) {
-                val pingColor = if (isPinging) {
-                    palette.muted
-                } else {
-                    pingResult?.let { value ->
-                        when {
-                            value < 0L -> RED
-                            value < 250L -> GREEN
-                            value < 600L -> AMBER
-                            else -> RED
-                        }
-                    } ?: palette.muted
+            if (display != null) {
+                val (pingLabel, pingColor) = display
+                val pingView = text(
+                    pingLabel,
+                    12f,
+                    pingColor,
+                    true
+                ).apply {
+                    setPadding(
+                        dp(6),
+                        0,
+                        dp(4),
+                        0
+                    )
                 }
 
-                row.addView(
-                    text(
-                        pingLabel,
-                        12f,
-                        pingColor,
-                        true
-                    ).apply {
-                        setPadding(
-                            dp(6),
-                            0,
-                            dp(4),
-                            0
-                        )
-                    }
-                )
+                row.addView(pingView)
+                serverPingViews.getOrPut(profile.id) {
+                    ArrayList(1)
+                }.add(PingBinding(pingView, ""))
             }
         }
 
@@ -2043,7 +2075,7 @@ class MainActivity : Activity() {
                 GlyphView(
                     this@MainActivity,
                     Glyph.GAUGE,
-                    if (isPinging) activeColor else smallContent
+                    if (profile.id in pingingIds) activeColor else smallContent
                 ),
                 FrameLayout.LayoutParams(
                     dp(19),
@@ -2129,6 +2161,64 @@ class MainActivity : Activity() {
             )
         }
 
+    private fun pingDisplay(
+        profileId: String,
+        fallback: String
+    ): Pair<String, Int>? {
+        val isPinging = profileId in pingingIds
+        val ping = pingResults[profileId]
+
+        val label = when {
+            isPinging -> "…"
+            ping != null -> if (ping < 0L) "ошибка" else "$ping мс"
+            else -> fallback
+        }
+
+        if (label.isEmpty()) return null
+
+        val color = if (isPinging) {
+            palette.muted
+        } else {
+            ping?.let { value ->
+                when {
+                    value < 0L -> RED
+                    value < 250L -> GREEN
+                    value < 600L -> AMBER
+                    else -> RED
+                }
+            } ?: palette.muted
+        }
+
+        return label to color
+    }
+
+    /** Обновляет только подписи пинга у уже построенных строк. */
+    private fun refreshPingLabels() {
+        updatePingBindings(homePingViews)
+        updatePingBindings(serverPingViews)
+    }
+
+    private fun updatePingBindings(
+        source: Map<String, List<PingBinding>>
+    ) {
+        source.forEach { (profileId, bindings) ->
+            bindings.forEach { binding ->
+                val display = pingDisplay(
+                    profileId,
+                    binding.fallback
+                )
+
+                if (display == null) {
+                    binding.view.visibility = View.GONE
+                } else {
+                    binding.view.visibility = View.VISIBLE
+                    binding.view.text = display.first
+                    binding.view.setTextColor(display.second)
+                }
+            }
+        }
+    }
+
     private fun pingServers(
         members: List<ServerProfile>
     ) {
@@ -2152,10 +2242,9 @@ class MainActivity : Activity() {
             "Проверяю ${targets.size} серверов…"
         )
 
-        // Сколько серверов проверяется одновременно.
-        // Если на слабом телефоне будут лаги или ложные «ошибки»,
-        // уменьшите число.
-        val parallelism = 20
+        // Ограничиваем число одновременных проверок, чтобы не
+        // перегружать слабый телефон и не создавать лишние потоки.
+        val parallelism = PING_PARALLELISM
 
         Thread {
             val successful =
@@ -2164,8 +2253,9 @@ class MainActivity : Activity() {
             val failed =
                 java.util.concurrent.atomic.AtomicInteger(0)
 
-            // Чтобы список не перерисовывался после каждого результата,
-            // обновляем его не чаще раза в 250 мс.
+            // Во время проверки обновляем только текстовые метки пинга
+            // (не чаще раза в 250 мс), а полный список пересобираем
+            // один раз в конце.
             val refreshQueued =
                 java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -2196,7 +2286,7 @@ class MainActivity : Activity() {
                                     refreshQueued.set(false)
 
                                     if (!isFinishing && !isDestroyed) {
-                                        refreshProfiles()
+                                        refreshPingLabels()
                                     }
                                 }, 250L)
                             }
@@ -3078,9 +3168,12 @@ class MainActivity : Activity() {
 
             ProfileStore.addAll(this, parsed.profiles)
 
-            val first = ProfileStore.getAll(this).firstOrNull {
-                ProfileStore.sameConnection(it, parsed.profiles.first())
+            val storedByConnection = ProfileStore.getAll(this).associateBy {
+                ProfileStore.storedConnectionKey(it)
             }
+            val first = storedByConnection[
+                ProfileStore.connectionKey(parsed.profiles.first())
+            ]
 
             if (first != null) {
                 selectedId = first.id
@@ -3912,6 +4005,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_VPN = 100
         private const val REQUEST_NOTIFICATION_PERMISSION = 300
+        private const val PING_PARALLELISM = 8
         private var lastTab = 0
     }
 }
