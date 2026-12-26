@@ -133,11 +133,14 @@ object SubscriptionManager {
 
                 // Получаем уже сохранённые версии с постоянными ID.
                 val storedProfiles = ProfileStore.getAll(context)
+                val storedByConnection = storedProfiles.associateBy {
+                    ProfileStore.storedConnectionKey(it)
+                }
 
                 val actualProfiles = parsedProfiles.mapNotNull { incoming ->
-                    storedProfiles.firstOrNull {
-                        ProfileStore.sameConnection(it, incoming)
-                    }
+                    storedByConnection[
+                        ProfileStore.connectionKey(incoming)
+                    ]
                 }.distinctBy { it.id }
 
                 if (actualProfiles.isEmpty()) {
