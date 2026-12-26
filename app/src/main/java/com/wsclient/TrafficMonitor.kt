@@ -17,6 +17,10 @@ object TrafficMonitor {
     private var previousTime = 0L
     private var initialized = false
 
+    private val statsRegex =
+        Regex("(?i)(uplink|downlink)\\s*[:=]\\s*(\\d+)")
+    private val units = arrayOf("B", "KB", "MB", "GB", "TB")
+
     @Synchronized
     fun read(): TrafficSnapshot {
         var up = 0L
@@ -39,9 +43,7 @@ object TrafficMonitor {
                 }
             }
 
-            val match = Regex(
-                "(?i)(uplink|downlink)\\s*[:=]\\s*(\\d+)"
-            ).find(trimmed)
+            val match = statsRegex.find(trimmed)
 
             if (match != null) {
                 val value =
@@ -91,7 +93,6 @@ object TrafficMonitor {
     }
 
     fun format(bytes: Long): String {
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
         var size = max(0L, bytes).toDouble()
         var index = 0
 
