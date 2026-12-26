@@ -14,9 +14,9 @@ object XrayConfigBuilder {
     )
 
     fun build(context: Context, profile: ServerProfile): String {
-        val stored = XraySchema.normalizeConfig(
-            JSONObject(profile.config.toString())
-        )
+        // normalizeConfig всегда возвращает новый объект, поэтому
+        // дополнительная сериализация/копия здесь не нужна.
+        val stored = XraySchema.normalizeConfig(profile.config)
 
         return if (isCompleteXrayConfig(stored)) {
             buildCompleteConfig(context, stored)
@@ -296,9 +296,7 @@ object XrayConfigBuilder {
      * inbound/routing/balancer config as if it were a single outbound.
      */
     fun buildForPing(profile: ServerProfile): String {
-        val stored = XraySchema.normalizeConfig(
-            JSONObject(profile.config.toString())
-        )
+        val stored = XraySchema.normalizeConfig(profile.config)
 
         val outbounds = stored.optJSONArray("outbounds")
 
