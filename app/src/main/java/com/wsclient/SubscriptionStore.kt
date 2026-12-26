@@ -18,15 +18,31 @@ object SubscriptionStore {
     private const val PREFS = "ws_subscriptions"
     private const val KEY = "groups"
 
+    private var cachedRaw: String? = null
+    private var cachedGroups: List<SubscriptionGroup> = emptyList()
+
     @Synchronized
     fun all(context: Context): List<SubscriptionGroup> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, null) ?: return emptyList()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY, null)
+
+        if (raw == null) {
+            cachedRaw = null
+            cachedGroups = emptyList()
+            return emptyList()
+        }
+
+        if (raw == cachedRaw) return cachedGroups
 
         val array = runCatching { JSONArray(raw) }.getOrNull()
-            ?: return emptyList()
 
-        return (0 until array.length()).mapNotNull { i ->
+        if (array == null) {
+            cachedRaw = raw
+            cachedGroups = emptyList()
+            return emptyList()
+        }
+
+        val groups = (0 until array.length()).mapNotNull { i ->
             val o = array.optJSONObject(i) ?: return@mapNotNull null
             val id = o.optString("id")
             val url = o.optString("url")
@@ -46,6 +62,10 @@ object SubscriptionStore {
                     .toSet()
             )
         }
+
+        cachedRaw = raw
+        cachedGroups = groups
+        return groups
     }
 
     @Synchronized
@@ -125,7 +145,11 @@ object SubscriptionStore {
                 put("profiles", JSONArray(g.profileIds.toList()))
             })
         }
+        val raw = array.toString()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, array.toString()).apply()
+            .edit().putString(KEY, raw).apply()
+
+        cachedRaw = raw
+        cachedGroups = groups
     }
 }
