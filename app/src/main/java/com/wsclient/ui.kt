@@ -67,6 +67,18 @@ enum class AppButtonStyle(
 }
 
 object Ui {
+    private val sansRegular: Typeface =
+        Typeface.create("sans-serif", Typeface.NORMAL)
+
+    private val sansMedium: Typeface =
+        Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+    private val monoRegular: Typeface =
+        Typeface.create("monospace", Typeface.NORMAL)
+
+    private val monoBold: Typeface =
+        Typeface.create("monospace", Typeface.BOLD)
+
     /** Applies [percent] (0..100) opacity to [color]. */
     fun withAlpha(color: Int, percent: Int): Int {
         val a = (percent.coerceIn(0, 100) * 255 / 100)
@@ -516,15 +528,9 @@ object Ui {
     fun typefaceFor(style: AppButtonStyle, bold: Boolean): Typeface =
         when (style) {
             AppButtonStyle.SOL_RNG ->
-                Typeface.create(
-                    "monospace",
-                    if (bold) Typeface.BOLD else Typeface.NORMAL
-                )
+                if (bold) monoBold else monoRegular
             else ->
-                Typeface.create(
-                    if (bold) "sans-serif-medium" else "sans-serif",
-                    Typeface.NORMAL
-                )
+                if (bold) sansMedium else sansRegular
         }
 
     /** Шрифт кнопок: у Sol's RNG — ретро-моноширинный, как в игре. */
@@ -558,9 +564,48 @@ private class SolPanelDrawable(
     }
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
-    private val clipPath = Path()
     private val bracketPath = Path()
     private var alphaScale = 255
+
+    // Неизменяемые параметры панели считаем один раз при создании,
+    // а не на каждом кадре/прокрутке.
+    private val fillAlpha = Color.alpha(fillColor)
+    private val frameRed = Color.red(frameColor)
+    private val frameGreen = Color.green(frameColor)
+    private val frameBlue = Color.blue(frameColor)
+    private val frameLum =
+        0.299f * frameRed + 0.587f * frameGreen + 0.114f * frameBlue
+    private val lightSurface = frameLum < 130f
+    private val topColor: Int
+    private val bottomColor: Int
+
+    private var shaderLeft = Float.NaN
+    private var shaderTop = Float.NaN
+    private var shaderBottom = Float.NaN
+
+    private var bracketLeft = Float.NaN
+    private var bracketTop = Float.NaN
+    private var bracketRight = Float.NaN
+    private var bracketBottom = Float.NaN
+    private var bracketArm = Float.NaN
+
+    init {
+        val base = Color.rgb(
+            Color.red(fillColor),
+            Color.green(fillColor),
+            Color.blue(fillColor)
+        )
+        topColor = Ui.mix(
+            base,
+            Color.WHITE,
+            if (emphasized) 0.03f else 0.05f
+        )
+        bottomColor = Ui.mix(
+            base,
+            Color.BLACK,
+            if (lightSurface) 0.10f else 0.32f
+        )
+    }
 
     override fun draw(canvas: Canvas) {
         val b = bounds
@@ -580,43 +625,29 @@ private class SolPanelDrawable(
         )
         if (rect.width() <= 0f || rect.height() <= 0f) return
 
-        val fillAlpha = Color.alpha(fillColor)
-        val frameLum =
-            0.299f * Color.red(frameColor) +
-                0.587f * Color.green(frameColor) +
-                0.114f * Color.blue(frameColor)
-        // Тёмная рамка используется на светлых панелях (светлая тема).
-        val lightSurface = frameLum < 130f
-
         if (fillAlpha > 0) {
-            val base = Color.rgb(
-                Color.red(fillColor),
-                Color.green(fillColor),
-                Color.blue(fillColor)
-            )
-            val top = Ui.mix(base, Color.WHITE, if (emphasized) 0.03f else 0.05f)
-            val bottom = Ui.mix(
-                base,
-                Color.BLACK,
-                if (lightSurface) 0.10f else 0.32f
-            )
-
-            fill.shader = LinearGradient(
-                rect.left,
-                rect.top,
-                rect.left,
-                rect.bottom,
-                intArrayOf(top, bottom),
-                null,
-                Shader.TileMode.CLAMP
-            )
+            if (
+                fill.shader == null ||
+                rect.left != shaderLeft ||
+                rect.top != shaderTop ||
+                rect.bottom != shaderBottom
+            ) {
+                fill.shader = LinearGradient(
+                    rect.left,
+                    rect.top,
+                    rect.left,
+                    rect.bottom,
+                    intArrayOf(topColor, bottomColor),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                shaderLeft = rect.left
+                shaderTop = rect.top
+                shaderBottom = rect.bottom
+            }
             fill.alpha = (fillAlpha * a).toInt().coerceIn(0, 255)
 
-            clipPath.reset()
-            clipPath.addRect(rect, Path.Direction.CW)
-
-            val save = canvas.save()
-            canvas.clipPath(clipPath)
+            // Панель прямоугольная, поэтому обрезать clipPath не нужно.
             canvas.drawRect(rect, fill)
 
             shine.color = Color.argb(
@@ -646,7 +677,6 @@ private class SolPanelDrawable(
                 rect.bottom,
                 shine
             )
-            canvas.restoreToCount(save)
         }
 
         if (border) {
@@ -660,9 +690,9 @@ private class SolPanelDrawable(
             }
             borderPaint.color = Color.argb(
                 (borderAlpha * a).toInt().coerceIn(0, 255),
-                Color.red(frameColor),
-                Color.green(frameColor),
-                Color.blue(frameColor)
+                frameRed,
+                frameGreen,
+                frameBlue
             )
             canvas.drawRect(rect, borderPaint)
         }
@@ -678,34 +708,48 @@ private class SolPanelDrawable(
             )
 
             if (arm > density) {
-                bracketPath.reset()
+                if (
+                    rect.left != bracketLeft ||
+                    rect.top != bracketTop ||
+                    rect.right != bracketRight ||
+                    rect.bottom != bracketBottom ||
+                    arm != bracketArm
+                ) {
+                    bracketPath.reset()
 
-                // Верхний левый угол.
-                bracketPath.moveTo(rect.left, rect.top + arm)
-                bracketPath.lineTo(rect.left, rect.top)
-                bracketPath.lineTo(rect.left + arm, rect.top)
+                    // Верхний левый угол.
+                    bracketPath.moveTo(rect.left, rect.top + arm)
+                    bracketPath.lineTo(rect.left, rect.top)
+                    bracketPath.lineTo(rect.left + arm, rect.top)
 
-                // Верхний правый угол.
-                bracketPath.moveTo(rect.right - arm, rect.top)
-                bracketPath.lineTo(rect.right, rect.top)
-                bracketPath.lineTo(rect.right, rect.top + arm)
+                    // Верхний правый угол.
+                    bracketPath.moveTo(rect.right - arm, rect.top)
+                    bracketPath.lineTo(rect.right, rect.top)
+                    bracketPath.lineTo(rect.right, rect.top + arm)
 
-                // Нижний левый угол.
-                bracketPath.moveTo(rect.left, rect.bottom - arm)
-                bracketPath.lineTo(rect.left, rect.bottom)
-                bracketPath.lineTo(rect.left + arm, rect.bottom)
+                    // Нижний левый угол.
+                    bracketPath.moveTo(rect.left, rect.bottom - arm)
+                    bracketPath.lineTo(rect.left, rect.bottom)
+                    bracketPath.lineTo(rect.left + arm, rect.bottom)
 
-                // Нижний правый угол.
-                bracketPath.moveTo(rect.right - arm, rect.bottom)
-                bracketPath.lineTo(rect.right, rect.bottom)
-                bracketPath.lineTo(rect.right, rect.bottom - arm)
+                    // Нижний правый угол.
+                    bracketPath.moveTo(rect.right - arm, rect.bottom)
+                    bracketPath.lineTo(rect.right, rect.bottom)
+                    bracketPath.lineTo(rect.right, rect.bottom - arm)
+
+                    bracketLeft = rect.left
+                    bracketTop = rect.top
+                    bracketRight = rect.right
+                    bracketBottom = rect.bottom
+                    bracketArm = arm
+                }
 
                 bracketPaint.strokeWidth = thick
                 bracketPaint.color = Color.argb(
                     (255 * a).toInt().coerceIn(0, 255),
-                    Color.red(frameColor),
-                    Color.green(frameColor),
-                    Color.blue(frameColor)
+                    frameRed,
+                    frameGreen,
+                    frameBlue
                 )
                 canvas.drawPath(bracketPath, bracketPaint)
             }
