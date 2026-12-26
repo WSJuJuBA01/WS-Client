@@ -1,6 +1,7 @@
 package com.wsclient
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -21,6 +22,11 @@ object Customization {
     private const val KEY_CARD_ALPHA = "appearance_card_alpha"
     private const val KEY_CORNER = "appearance_corner_radius"
     private const val KEY_BUTTON_STYLE = "appearance_button_style"
+
+    // Одно подготовленное уменьшенное изображение обоев: переключение
+    // темы/акцента/кнопок не должно заново декодировать файл с диска.
+    private var wallpaperCacheKey: String? = null
+    private var wallpaperCacheBitmap: Bitmap? = null
 
     data class Palette(
         /** Например "midnight:dark" или "midnight:light". */
@@ -612,6 +618,11 @@ object Customization {
             .remove(KEY_CORNER)
             .remove(KEY_BUTTON_STYLE)
             .apply()
+
+        synchronized(this) {
+            wallpaperCacheKey = null
+            wallpaperCacheBitmap = null
+        }
     }
 
     /** Название ближайшего готового акцента или HEX для произвольного цвета. */
@@ -649,7 +660,19 @@ object Customization {
         val height = context.resources.displayMetrics.heightPixels
             .coerceAtLeast(1)
 
-        val bitmap = runCatching {
+        // Ключ включает URI и размеры экрана: при смене темы, акцента,
+        // кнопок или затемнения повторно декодировать файл не нужно.
+        val cacheKey = "$uri|$width|$height"
+
+        val cached = synchronized(this) {
+            if (wallpaperCacheKey == cacheKey) {
+                wallpaperCacheBitmap
+            } else {
+                null
+            }
+        }
+
+        val bitmap = cached ?: runCatching {
             val bounds = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
             }
@@ -674,7 +697,14 @@ object Customization {
             context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, options)
             }
-        }.getOrNull() ?: return
+        }.getOrNull()?.also { decoded ->
+            synchronized(this) {
+                if (wallpaperCacheBitmap !== decoded) {
+                    wallpaperCacheBitmap = decoded
+                }
+                wallpaperCacheKey = cacheKey
+            }
+        } ?: return
 
         val image = BitmapDrawable(
             context.resources,
