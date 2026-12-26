@@ -12,11 +12,22 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.util.concurrent.Executors
 
 class VPNService : VpnService() {
 
-    private var tun: ParcelFileDescriptor? = null
-    private var starting = false
+    @Volatile private var tun: ParcelFileDescriptor? = null
+    @Volatile private var starting = false
+    @Volatile private var destroyed = false
+
+    // Сетевые операции и запуск Xray не должны блокировать главный поток:
+    // иначе интерфейс и анимация подключения замирают на время старта ядра.
+    // Очередь из одного потока сохраняет порядок команд START/STOP.
+    private val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "ws-vpn-worker").apply {
+            isDaemon = true
+        }
+    }
 
     override fun onStartCommand(
         intent: Intent?,
@@ -25,7 +36,7 @@ class VPNService : VpnService() {
     ): Int {
         when (intent?.action) {
             ACTION_START -> startTunnel()
-            ACTION_STOP -> stopTunnel()
+            ACTION_STOP -> worker.execute { stopTunnel() }
             else -> Log.w(TAG, "Unknown service action")
         }
 
@@ -42,8 +53,27 @@ class VPNService : VpnService() {
         sendState(STATE_CONNECTING)
 
         try {
+            // Foreground-режим включаем сразу в главном потоке,
+            // затем тяжёлую часть запуска выполняем в worker.
             promoteToForeground("Подключение к серверу…")
+        } catch (e: Exception) {
+            failStart(e)
+            return
+        }
 
+        worker.execute {
+            startTunnelWorker()
+        }
+    }
+
+    @Synchronized
+    private fun startTunnelWorker() {
+        if (destroyed) {
+            starting = false
+            return
+        }
+
+        try {
             val prefs = getSharedPreferences(
                 "ws_settings",
                 Context.MODE_PRIVATE
@@ -98,6 +128,12 @@ class VPNService : VpnService() {
             val descriptor = builder.establish()
                 ?: error("Android не выдал TUN-дескриптор.")
 
+            if (destroyed) {
+                runCatching { descriptor.close() }
+                starting = false
+                return
+            }
+
             tun = descriptor
 
             XrayManager.start(
@@ -111,6 +147,11 @@ class VPNService : VpnService() {
 
             starting = false
 
+            if (destroyed) {
+                cleanupTunnel()
+                return
+            }
+
             updateForegroundNotification(
                 "Подключено · ${profile.name}"
             )
@@ -123,21 +164,25 @@ class VPNService : VpnService() {
             Log.i(TAG, "VPN connected: ${profile.name}")
 
         } catch (e: Exception) {
-            Log.e(TAG, "VPN start failed", e)
-
-            starting = false
-
-            val reason = e.message
-                ?.takeIf { it.isNotBlank() }
-                ?: e.javaClass.simpleName
-
-            sendState(
-                STATE_ERROR,
-                "Не удалось подключиться: $reason"
-            )
-
-            cleanupTunnel()
+            failStart(e)
         }
+    }
+
+    private fun failStart(e: Exception) {
+        Log.e(TAG, "VPN start failed", e)
+
+        starting = false
+
+        val reason = e.message
+            ?.takeIf { it.isNotBlank() }
+            ?: e.javaClass.simpleName
+
+        sendState(
+            STATE_ERROR,
+            "Не удалось подключиться: $reason"
+        )
+
+        cleanupTunnel()
     }
 
     private fun promoteToForeground(text: String) {
@@ -257,6 +302,7 @@ class VPNService : VpnService() {
         sendState(STATE_DISCONNECTED)
     }
 
+    @Synchronized
     private fun cleanupTunnel() {
         try {
             XrayManager.stop()
@@ -303,7 +349,9 @@ class VPNService : VpnService() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         starting = false
+        worker.shutdown()
         cleanupTunnel()
         super.onDestroy()
     }
